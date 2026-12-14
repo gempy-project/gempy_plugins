@@ -90,3 +90,22 @@ def test_outputs_and_wording(quick_result, tmp_path):
     evidence = quick_result.to_evidence()
     assert len(evidence) == len(quick_result.reports)
     assert {item.item_id for item in evidence} == {'X-evaluation-metrics'}
+
+
+def test_supersampled_block_model_of_the_refused_replicate():
+    """Regression: the full run's a/2 replicate for truth seed 1013 has one cell centre on a
+    re-interpolated surface, which BlockModel.from_geo_model(supersample=3) used to refuse.
+    The lith_block id now stands for such centres and the count is recorded (the
+    constructed case is in property_estimation/tests/test_block_model.py)."""
+    from gempy_plugins.property_estimation.block_model import BlockModel
+
+    config = pipeline.load_config('full')
+    design_index = [d['name'] for d in config['designs']].index('a/2')
+    truth = pipeline.make_truth(config, 1013)
+    campaign = pipeline.drill(config, truth, config['designs'][design_index],
+                              pipeline.replicate_seeds(config, 1013, design_index)['drilling'])
+    geo_model, _ = pipeline.reinterpolate_geology(
+        truth, campaign.contacts, orientation_neighbours=int(config['geology']['orientation_neighbours']))
+    block = BlockModel.from_geo_model(geo_model, supersample=int(config['m6']['supersample']))
+    assert block.metadata['centres_on_surface_from_lith_block'] <= 1     # 1 with the engine of this release
+    assert math.isclose(float(block.domain_volume_fraction().sum()), block.n_cells, rel_tol=1e-12)

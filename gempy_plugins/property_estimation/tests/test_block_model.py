@@ -150,6 +150,30 @@ def test_supersample_argument_validation(dipping):
             BlockModel.from_geo_model(dipping, supersample=bad)
 
 
+def test_supersample_centre_check_accepts_centres_on_a_surface():
+    """Regression: a cell centre on a surface may be rounded to either side by lith_block
+    and the field evaluator; lith_block stands there and the count is recorded. Other
+    disagreements still raise and name the cells."""
+    # nz = 25 puts the centres of layer k = 14 exactly on the 'upper' surface (z = 58 m).
+    model = make_geological_model('horizontal', (4, 2, 25), compute_gradients=False)
+    lith = model.solutions.raw_arrays.lith_block
+    original = lith.copy()
+    on_surface = np.flatnonzero(np.isclose(model.grid.regular_grid.values[:, 2], 58.))
+    assert on_surface.size == 8 and np.all(original[on_surface] == 1) and np.all(original[on_surface - 1] == 2)
+    try:
+        assert BlockModel.from_geo_model(model, supersample=3).metadata['centres_on_surface_from_lith_block'] == 0
+        lith[on_surface[:3]] = 2                       # the unit just below the surface
+        block = BlockModel.from_geo_model(model, supersample=3)
+        assert block.metadata['centres_on_surface_from_lith_block'] == 3
+        np.testing.assert_array_equal(block.lith[on_surface[:3]], 2)
+        np.testing.assert_allclose(block.domain_volume_fraction(), 1.)
+        lith[0] = 1                                    # z = 2 m, far below both surfaces
+        with pytest.raises(ValueError, match=r'in 1 of 200 cell centres away from any surface.*indices: 0 \('):
+            BlockModel.from_geo_model(model, supersample=3)
+    finally:
+        lith[:] = original
+
+
 def _direct(n=4):
     lith = np.array([1, 1, 2, 2])[:n]
     fractions = {(1, 0): np.array([1., .5, 0., 0.]), (2, 0): np.array([0., .5, 1., 1.])}
