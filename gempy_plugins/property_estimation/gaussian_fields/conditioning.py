@@ -111,8 +111,8 @@ class ConditionalGaussianField:
     ``basis_warning_ratio`` (default 0.2, ``None`` disables the warning) is a
     numerical-health knob like ``rank_tolerance``, not a resource threshold: it only
     decides whether the warning is issued and never changes a result. It is a rule of
-    thumb: in that study 0.2 flagged every design with every cell sampled and most of
-    the exact-data runs above (ratios 0.19 to 0.22), and stayed silent for the same
+    thumb: in that study 0.2 fired on the every-cell-sampled replicate checked and on
+    2 of the 3 exact-data runs above (ratios 0.19 to 0.22), and stayed silent for the same
     design with noise about 3 % of the sill (ratios 0.12 to 0.19), whose intervals
     still lost about 0.04 of coverage to the finite basis. Lower it for a stricter check.
     """

@@ -319,8 +319,9 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
 
     # Free text supplied by the user or carried by the rows; the generated notes around it are fixed wording.
     texts = [('note', str(n)) for n in notes]
-    texts += [('reference_point', statement.reference_point or ''), ('qualifier', qualifier.strip()),
-              ('value_label', value_label)]
+    texts += [('reference_point', statement.reference_point or ''), ('qualifier', qualifier.strip())]
+    if value_label != 'grade':                       # a custom label is free text; the default is fixed wording
+        texts.append(('value_label', value_label))
     texts += [('variable', v) for v in variables]
     texts += [('domain', d) for d in dict.fromkeys(r.domain for r in statement.rows)]
     texts += [('product', p) for p in dict.fromkeys(r.product for r in statement.rows) if p is not None]
