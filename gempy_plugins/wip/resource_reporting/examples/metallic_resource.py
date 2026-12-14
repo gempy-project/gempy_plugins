@@ -794,21 +794,33 @@ print(f"\n{len(record.items)} evidence items written to {OUT / 'run_record.json'
 # Built with
 # ----------
 # The package versions this page was generated with. Plugin APIs can change
-# independently of core GemPy, so compare these against your own environment. The
-# same versions are in the run record as the software evidence (``T1-4.2(iv)``).
+# independently of core GemPy, so compare these against your own environment. Each
+# line shows the installed metadata (``importlib.metadata``) and the module actually
+# imported (its ``__version__`` and folder); with editable installs the two can
+# differ, and the imported one is the code that ran. The same versions are in the run
+# record as the software evidence (``T1-4.2(iv)``), which flags any difference.
 
 # %%
+import sys
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 for package in ("gempy", "gempy_engine", "gempy_plugins", "numpy", "scipy", "torch", "matplotlib"):
     try:
-        print(f"{package:<15} {version(package)}")
+        installed = version(package)
     except PackageNotFoundError:
-        print(f"{package:<15} not installed")
+        installed = "not installed"
+    module = sys.modules.get(package)
+    source = getattr(module, '__file__', None)
+    imported = ("not imported" if module is None else
+                f"{getattr(module, '__version__', '?')} ({Path(source).parent if source else 'no file'})")
+    print(f"{package:<15} installed metadata {installed:<40} imported {imported}")
 
 (software,) = record.by_item('T1-4.2(iv)')[-1:]
 print(f"\nRun record {record.metadata['run_id']}: {software.summary}")
 for package, installed in software.payload['packages'].items():
-    print(f"  {package:<15} {installed or 'not installed'}")
+    module = software.payload['imported'][package]
+    print(f"  {package:<15} installed metadata {installed or 'not installed':<40} "
+          f"imported {module['version'] if module else 'not imported'}")
 print(f"Python {software.payload['python']} on {software.payload['platform']}")
 print('T1-4.2(iv) evidence:', [item.summary for item in index['T1-4.2(iv)']])

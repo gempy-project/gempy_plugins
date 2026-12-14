@@ -487,24 +487,36 @@ for item_id in appendix4_notes:
 # Built with
 # ----------
 # The package versions this page was generated with. Plugin APIs can change
-# independently of core GemPy, so compare these against your own environment. The
-# same versions go into the run record as evidence for the Table 1 software item
-# (``T1-4.2(iv)``), followed by the run record's index of evidence per Table 1 item.
+# independently of core GemPy, so compare these against your own environment. Each
+# line shows the installed metadata (``importlib.metadata``) and the module actually
+# imported (its ``__version__`` and folder); with editable installs the two can
+# differ, and the imported one is the code that ran. The same versions go into the
+# run record as evidence for the Table 1 software item (``T1-4.2(iv)``), which flags
+# any difference, followed by the run record's index of evidence per Table 1 item.
 
 # %%
+import sys
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 packages = ("gempy", "gempy_engine", "gempy_plugins", "numpy", "scipy", "torch", "gstools", "matplotlib")
 for package in packages:
     try:
-        print(f"{package:<15} {version(package)}")
+        installed = version(package)
     except PackageNotFoundError:
-        print(f"{package:<15} not installed")
+        installed = "not installed"
+    module = sys.modules.get(package)
+    source = getattr(module, '__file__', None)
+    imported = ("not imported" if module is None else
+                f"{getattr(module, '__version__', '?')} ({Path(source).parent if source else 'no file'})")
+    print(f"{package:<15} installed metadata {installed:<40} imported {imported}")
 
 software = record.software_versions(packages=list(packages))
 print(f"\nrun record, {software.item_id} ({software.summary})")
 for package, installed in software.payload['packages'].items():
-    print(f"  {package:<15} {installed or 'not installed'}")
+    module = software.payload['imported'][package]
+    print(f"  {package:<15} installed metadata {installed or 'not installed':<40} "
+          f"imported {module['version'] if module else 'not imported'}")
 
 print("\nrun record, evidence per Table 1 item:")
 for item_id, items in evidence_index(record).items():

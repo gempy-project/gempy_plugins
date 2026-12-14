@@ -1,5 +1,6 @@
 """Tests for run_record.py (B1)."""
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -65,6 +66,30 @@ def test_software_versions_item():
     assert default.payload['packages']['numpy'] == np.__version__
     with pytest.raises(TypeError):
         record.software_versions('numpy')
+
+
+def test_software_versions_records_imported_modules_and_mismatch(monkeypatch):
+    """Editable installs can leave installed metadata behind the imported code, so the
+    imported ``__version__`` and path are recorded next to it (sys.modules only)."""
+    import sys
+    import types
+
+    record = RunRecord('versions')
+    item = record.software_versions(['numpy', 'definitely-not-installed-pkg'])
+    assert item.payload['imported']['numpy'] == dict(version=np.__version__,
+                                                     path=str(Path(np.__file__).resolve().parent))
+    assert item.payload['imported']['definitely-not-installed-pkg'] is None
+    assert item.payload['version_mismatch'] == [] and 'differs' not in item.summary
+
+    stale = types.ModuleType('definitely_not_installed_pkg')
+    stale.__version__ = '9.9.9+local'
+    monkeypatch.setitem(sys.modules, 'definitely_not_installed_pkg', stale)
+    monkeypatch.setattr(np, '__version__', np.__version__ + '+local.build')     # local labels are ignored
+    item = record.software_versions(['numpy', 'definitely-not-installed-pkg'])
+    assert item.payload['imported']['definitely-not-installed-pkg'] == dict(version='9.9.9+local', path=None)
+    assert item.payload['version_mismatch'] == ['definitely-not-installed-pkg']
+    assert ('Imported version differs from installed metadata for definitely-not-installed-pkg '
+            '(9.9.9+local imported, no metadata installed).') in item.summary
 
 
 def test_json_round_trip(tmp_path):
