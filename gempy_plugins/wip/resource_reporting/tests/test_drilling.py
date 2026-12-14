@@ -48,6 +48,10 @@ def test_noise_free_samples_equal_truth_at_sample_cells(truth):
     campaign = drill_regular(truth, 20., sample_length=5., seed=4, azimuth=30., dip=65., jitter=3.)
     samples, cells = campaign.samples, campaign.sample_cells
     np.testing.assert_array_equal(cells, truth.cell_index(samples.xyz_mid))
+    centres = truth.block_model.cell_centers                # independent brute-force nearest cell centre
+    nearest = np.argmin(((samples.xyz_mid[:, None] - centres[None]) ** 2).sum(-1), axis=1)
+    np.testing.assert_array_equal(nearest, cells)
+    np.testing.assert_array_equal(samples.variables['grade'], truth.grade[nearest])
     np.testing.assert_array_equal(samples.variables['grade'], truth.grade[cells])
     np.testing.assert_array_equal(samples.variables['density'], truth.density[cells])
     np.testing.assert_array_equal(samples.variables['grade'], truth.grade_at(samples.xyz_mid))

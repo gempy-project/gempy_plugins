@@ -120,6 +120,20 @@ def test_covariance_record(faulted_truth):
     assert np.exp(-.5 * PRACTICAL_RANGE_FACTOR ** 2) == pytest.approx(.05)
 
 
+def _lag_one_correlation(values, axis):
+    head, tail = np.moveaxis(values, axis, 0)[:-1].ravel(), np.moveaxis(values, axis, 0)[1:].ravel()
+    both = np.isfinite(head) & np.isfinite(tail)
+    return np.corrcoef(head[both], tail[both])[0, 1]
+
+
+def test_anisotropy_shortens_continuity_along_z(faulted_truth):
+    """Ranges 40 m along x and 12 m along z: the one-cell (5 m) correlation is ~0.95 along x, ~0.6 along z."""
+    log_grade = np.where(_domain_mask(faulted_truth, (3, 0)), np.log(faulted_truth.grade), np.nan)
+    volume = faulted_truth.block_model.reshape(log_grade)
+    along_x, along_z = _lag_one_correlation(volume, 0), _lag_one_correlation(volume, 2)
+    assert along_x > .85 and along_z < .75 and along_x - along_z > .2
+
+
 def test_quality_truth_multivariate(quality_truth):
     truth = quality_truth
     assert list(truth.variables) == ['CaO', 'MgO', 'SiO2'] and truth.grade_name == 'CaO'
