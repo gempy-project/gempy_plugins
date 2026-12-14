@@ -89,6 +89,11 @@ def test_density_and_basis_are_required():
     assert explicit.metadata['density']['basis_origin'] == 'argument'
     assert explicit.to_evidence()[1].payload['density_basis'] == 'wet'
     model.density_basis = 'dry'
+    model.set_density(2.7, basis='dry')
+    with pytest.raises(ValueError, match='differs'):                # the model's density keeps its basis
+        tonnage_grade(model, mask, 'cu', density_basis='wet')
+    assert tonnage_grade(model, mask, 'cu', density_basis='dry').density_basis == 'dry'
+    model.density = None
     with pytest.raises(ValueError, match='density is required'):
         tonnage_grade(model, mask, 'cu')
     with pytest.raises(ValueError, match='density is required'):

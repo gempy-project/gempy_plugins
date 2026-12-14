@@ -206,6 +206,10 @@ def test_set_density_requires_basis_and_blends_per_domain_mapping():
     assert np.isnan(cell_tonnes(model, domain=(2, 0))[1:]).all() and np.isnan(cell_tonnes(model)[1:]).all()
     with pytest.raises(ValueError, match='positive'):
         model.set_density(-1., basis='dry')
+    model.set_density({(1, 0): 2., (2, 0): np.nan}, basis='dry')    # NaN value counts as missing
+    assert model.density[0] == 2. and np.isnan(model.density[1:]).all()
+    np.testing.assert_allclose(cell_tonnes(model, domain=(1, 0)), [2., 1., 0., 0.])
+    model.set_density({(1, 0): 2.}, basis='dry')
     with pytest.raises(ValueError, match='positive'):
         model.set_density({(1, 0): -2., (2, 0): 3.}, basis='dry')
     assert model.domain_density == {(1, 0): 2.}                     # a failed call keeps the old state

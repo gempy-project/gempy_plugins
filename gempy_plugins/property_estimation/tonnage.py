@@ -172,12 +172,18 @@ def tonnage_grade(block_model: 'BlockModel', mask: np.ndarray, grade: Union[str,
     * The basis is the ``density_basis`` argument (``'dry'``/``'wet'``), else
       ``block_model.density_basis``; with neither a ``ValueError`` is raised (no
       default basis), also when ``density`` is passed. Pass ``density_basis`` together
-      with ``density`` when the block model has no basis.
+      with ``density`` when the block model has no basis. Without ``density``, a
+      ``density_basis`` that differs from ``block_model.density_basis`` raises
+      ``ValueError`` (the block model's density cannot be relabelled).
     * Grade units are read from ``block_model.metadata['units']`` (``None`` if absent;
       set with ``BlockModel.add_field(..., unit=)``).
     """
     if density_basis is not None and density_basis not in ('dry', 'wet'):
         raise ValueError(f"density_basis must be 'dry' or 'wet', got {density_basis!r}")
+    if (density is None and density_basis is not None and block_model.density_basis is not None
+            and density_basis != block_model.density_basis):
+        raise ValueError(f"density_basis={density_basis!r} differs from the block model's "
+                         f"{block_model.density_basis!r} density; pass density= to use another basis")
     basis = density_basis or block_model.density_basis
     if basis is None:
         raise ValueError("density basis is unknown: call BlockModel.set_density(..., basis='dry'|'wet') "

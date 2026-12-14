@@ -218,7 +218,7 @@ class BlockModel:
         cell). ``cell_tonnes`` uses the mapping itself: ``cell_volume * sum_k f_k rho_k``
         over the requested keys, so per-domain tonnes are exact in cells shared by
         domains of different density. A cell with a positive fraction of a key missing
-        from the mapping gets NaN density (and NaN tonnes for any request including that
+        from the mapping (or mapped to NaN) gets NaN density (and NaN tonnes for any request including that
         key), so missing density is never hidden. A scalar or per-cell array clears
         ``domain_density``. Densities must be positive where finite.
         """
@@ -231,7 +231,7 @@ class BlockModel:
             missing = np.zeros(self.n_cells, dtype=bool)
             for key, fraction in self.volume_fraction.items():
                 fraction = np.asarray(fraction, dtype=float)
-                if key in mapping:
+                if key in mapping and np.isfinite(mapping[key]):
                     weighted += fraction * mapping[key]
                     covered += fraction
                 else:
