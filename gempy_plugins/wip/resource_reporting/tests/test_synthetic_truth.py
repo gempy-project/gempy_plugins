@@ -12,7 +12,8 @@ LOG_MEAN = {(3, 0): 0., (3, 1): .5}       # 'lower' is lith 3, split by the faul
 
 def _faulted(seed=3, **overrides):
     kwargs = dict(seed=seed, range_m=40., log_mean=LOG_MEAN, log_std=.6, density_mean=2.7, density_std=.08,
-                  density_correlation=.6, mineralised_unit='lower', anisotropy=(1., .3))
+                  density_correlation=.6, mineralised_unit='lower', anisotropy=(1., .3),
+                  grade_unit='%', density_basis='dry')
     kwargs.update(overrides)
     return make_synthetic_truth('faulted', RESOLUTION, **kwargs)
 
@@ -26,7 +27,7 @@ QUALITY_CORRELATION = [[1., -.6, -.7], [-.6, 1., .3], [-.7, .3, 1.]]
 def _quality(seed=1):
     return make_quality_truth('dipping', (10, 4, 10), seed=seed, range_m=50., variables=QUALITY,
                               correlation=QUALITY_CORRELATION, density_mean=2.6, density_std=.05,
-                              density_correlation={'CaO': .5}, mineralised_unit='lower')
+                              density_correlation={'CaO': .5}, mineralised_unit='lower', density_basis='dry')
 
 
 @pytest.fixture(scope='module')
@@ -154,11 +155,11 @@ def test_invalid_inputs_raise():
     with pytest.raises(ValueError, match='positive semidefinite'):
         make_quality_truth('dipping', (6, 4, 5), seed=0, range_m=50., variables=QUALITY,
                            correlation=[[1., .9, -.9], [.9, 1., .9], [-.9, .9, 1.]], density_mean=2.6,
-                           density_std=.05, density_correlation={}, mineralised_unit='lower')
+                           density_std=.05, density_correlation={}, mineralised_unit='lower', density_basis='dry')
     with pytest.raises(ValueError, match='unknown variables'):
         make_quality_truth('dipping', (6, 4, 5), seed=0, range_m=50., variables=QUALITY,
                            correlation=QUALITY_CORRELATION, density_mean=2.6, density_std=.05,
-                           density_correlation={'Fe2O3': .1}, mineralised_unit='lower')
+                           density_correlation={'Fe2O3': .1}, mineralised_unit='lower', density_basis='dry')
 
 
 def _summary(values):
@@ -187,3 +188,18 @@ def test_quality_statistics_approval(quality_truth):
                         np.log(truth.variables['SiO2'][inside]), truth.density[inside]])
     stats = np.concatenate([scores.mean(axis=1), scores.std(axis=1), np.corrcoef(scores)[np.triu_indices(4, 1)]])
     verify_array(stats, 'dipping_lower_quality')
+
+
+def test_grade_unit_and_density_basis_are_required():
+    kwargs = dict(seed=0, range_m=40., log_mean=0., log_std=.5, density_mean=2.7, density_std=.05,
+                  density_correlation=0., mineralised_unit='lower')
+    with pytest.raises(TypeError, match='grade_unit'):
+        make_synthetic_truth('dipping', (6, 4, 5), density_basis='dry', **kwargs)
+    with pytest.raises(TypeError, match='density_basis'):
+        make_synthetic_truth('dipping', (6, 4, 5), grade_unit='%', **kwargs)
+    with pytest.raises(TypeError, match='density_basis'):
+        make_quality_truth('dipping', (6, 4, 5), seed=0, range_m=50., variables=QUALITY,
+                           correlation=QUALITY_CORRELATION, density_mean=2.6, density_std=.05,
+                           density_correlation={}, mineralised_unit='lower')
+    truth = make_synthetic_truth('dipping', (6, 4, 5), grade_unit='g/t', density_basis='wet', **kwargs)
+    assert truth.units['grade'] == 'g/t' and truth.block_model.density_basis == 'wet'

@@ -33,6 +33,18 @@ How the truth is built (all of it recorded in ``SyntheticTruth.covariance`` and
   ``raw_arrays.lith_block``/``fault_block`` and 0/1 ``volume_fraction`` indicators (the
   Wave 1 cross-package rule), not ``BlockModel.from_geo_model``.
 
+Limitations (keep in mind when using the truth to evaluate estimators):
+
+* The normal scores have a Gaussian covariance with **zero nugget**, so the truth is
+  smoother at short lags than real grades, which usually show a nugget and an
+  exponential- or spherical-like behaviour near the origin.
+* The truth comes from the **same finite-feature simulator family** as the in-house
+  estimator. Evaluating that estimator against this truth is partly circular and
+  coverage results can be optimistic. Use a different ``basis_seed`` and/or
+  ``n_frequencies`` for the estimator, add ``assay_noise`` when drilling, and average
+  over truth seeds. A nugget option (independent per-cell noise mixed into the normal
+  scores) is not implemented yet.
+
 The truth is a test object for evaluating the workflow; it is not a model of a real
 deposit and carries no recommended parameter values.
 """
@@ -117,8 +129,8 @@ def make_synthetic_truth(geometry: str, resolution: Sequence[int], *, seed: int,
                          log_mean: Union[float, Mapping[Tuple[int, int], float]],
                          log_std: float, density_mean: float, density_std: float,
                          density_correlation: float, mineralised_unit: Union[str, Sequence[str]],
+                         grade_unit: str, density_basis: str,
                          anisotropy: Optional[Sequence[float]] = None, grade_name: str = 'grade',
-                         grade_unit: str = '%', density_basis: str = 'dry',
                          n_frequencies: Optional[int] = None,
                          model_kwargs: Optional[Mapping[str, Any]] = None) -> SyntheticTruth:
     """Lognormal grade and correlated density in the mineralised unit(s) of an offline model.
@@ -137,8 +149,10 @@ def make_synthetic_truth(geometry: str, resolution: Sequence[int], *, seed: int,
         mineralised_unit: unit name(s) of the mineralised domain(s).
         anisotropy: ``(ratio_y, ratio_z)`` ranges along y and z relative to ``range_m``
             (axis-aligned, no rotation); ``None`` is isotropic.
-        grade_name, grade_unit: variable name and unit string of the grade.
-        density_basis: basis label attached to the synthetic density (``'dry'``/``'wet'``).
+        grade_unit: unit string of the grade (required; no default unit).
+        density_basis: basis label attached to the synthetic density, ``'dry'`` or
+            ``'wet'`` (required; no default basis).
+        grade_name: variable name of the grade.
         n_frequencies: spectral features ``F`` of the simulator (its own default if ``None``).
     """
     spec = {grade_name: dict(distribution='lognormal', mean=log_mean, std=log_std, unit=grade_unit)}
@@ -152,8 +166,8 @@ def make_synthetic_truth(geometry: str, resolution: Sequence[int], *, seed: int,
 def make_quality_truth(geometry: str, resolution: Sequence[int], *, seed: int, range_m: float,
                        variables: Mapping[str, Mapping[str, Any]], correlation: Sequence[Sequence[float]],
                        density_mean: float, density_std: float, density_correlation: Mapping[str, float],
-                       mineralised_unit: Union[str, Sequence[str]], primary: Optional[str] = None,
-                       anisotropy: Optional[Sequence[float]] = None, density_basis: str = 'dry',
+                       mineralised_unit: Union[str, Sequence[str]], density_basis: str,
+                       primary: Optional[str] = None, anisotropy: Optional[Sequence[float]] = None,
                        n_frequencies: Optional[int] = None,
                        model_kwargs: Optional[Mapping[str, Any]] = None) -> SyntheticTruth:
     """Several correlated quality variables (e.g. CaO, MgO, SiO2) plus correlated density.
@@ -166,6 +180,7 @@ def make_quality_truth(geometry: str, resolution: Sequence[int], *, seed: int, r
             order of ``variables``.
         density_correlation: ``name -> correlation`` between density and each variable's
             normal score (missing names are uncorrelated).
+        density_basis: ``'dry'`` or ``'wet'`` (required; no default basis).
         primary: variable exposed as ``SyntheticTruth.grade`` (default: the first one).
 
     The joint ``(k + 1)`` correlation matrix must be positive semidefinite. Other

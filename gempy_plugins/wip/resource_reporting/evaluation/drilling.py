@@ -6,16 +6,23 @@ Returns a ``DrillingCampaign`` holding:
   dataclass construction (Wave 1 cross-package rule), with the true values sampled along
   holes at ``sample_length`` intervals and the logged lithology id per interval;
 * ``tables``: the same data as plain collar / survey / assay / lithology tables
-  (``dict`` of column -> array) shaped for ``DrillholeSamples.from_tables``;
+  (``dict`` of column -> array) shaped for ``DrillholeSamples.from_tables``. The assay
+  table carries the logged lithology id in column ``'lith'``, so call
+  ``from_tables(collar, survey, assay, domain_column='lith')``; without
+  ``domain_column='lith'`` that column is read as an assay variable. The survey table
+  has two stations per hole (depth 0 and end of hole) with ``azimuth`` and ``dip`` in
+  the convention below; the extra collar column ``max_depth`` is the hole length;
 * ``contacts``: logged contact points (surface name -> ``(n, 3)``), for re-interpolating
   the geology from drillholes only.
 
 Conventions (recorded in ``metadata``):
 
 * Holes are straight lines collared on the top of the model extent. ``azimuth`` is in
-  degrees clockwise from +y (north); ``dip`` is in degrees below horizontal, positive
-  downwards, so ``dip=90`` is vertical. A hole ends where it leaves the extent (or at
-  ``max_depth``).
+  degrees clockwise from +y (north); ``dip`` is in degrees from horizontal, negative
+  downwards, so ``dip=-90`` is vertical (the convention of
+  ``DrillholeSamples.from_tables``). The ``dip`` argument and the survey table use the
+  same convention; ``dip`` must lie in ``[-90, 0)``. A hole ends where it leaves the
+  extent (or at ``max_depth``).
 * Intervals are full ``sample_length`` intervals from the collar; a remainder shorter
   than ``sample_length`` at the end of the hole is not sampled.
 * Each interval takes the truth of the cell holding its midpoint (nearest cell,
@@ -74,6 +81,8 @@ def drill_regular(truth: 'SyntheticTruth', spacing: float, *, sample_length: flo
     Args:
         assay_noise: ``None`` (exact truth), a coefficient of variation applied to every
             sampled variable and density, or ``variable -> coefficient of variation``.
+        azimuth: degrees clockwise from +y.
+        dip: degrees from horizontal, negative downwards, in ``[-90, 0)`` (``-90`` vertical).
         max_depth: optional along-hole length limit (m).
     """
     spacing = _positive(spacing, 'spacing')
@@ -149,10 +158,10 @@ def _extent(truth) -> np.ndarray:
 
 def _direction(azimuth: float, dip: float) -> np.ndarray:
     azimuth, dip = float(azimuth), float(dip)
-    if not (np.isfinite(azimuth) and np.isfinite(dip)) or not 0 < dip <= 90:
-        raise ValueError("dip must be in (0, 90] degrees (positive downwards); azimuth finite")
+    if not (np.isfinite(azimuth) and np.isfinite(dip)) or not -90 <= dip < 0:
+        raise ValueError("dip must be in [-90, 0) degrees (negative downwards, -90 vertical); azimuth finite")
     a, d = np.radians(azimuth), np.radians(dip)
-    direction = np.array([np.sin(a) * np.cos(d), np.cos(a) * np.cos(d), -np.sin(d)])
+    direction = np.array([np.sin(a) * np.cos(d), np.cos(a) * np.cos(d), np.sin(d)])
     direction[np.abs(direction) < 1e-15] = 0.
     return direction
 
@@ -283,7 +292,7 @@ def _drill(truth, xy, *, sample_length, seed, azimuth, dip, assay_noise, max_dep
         values[name] = exact
     logged = lith[cells].astype(np.int64)
 
-    conventions = dict(azimuth='degrees clockwise from +y', dip='degrees below horizontal, positive down; 90 vertical',
+    conventions = dict(azimuth='degrees clockwise from +y', dip='degrees from horizontal, negative down; -90 vertical',
                        desurvey='straight hole, constant azimuth and dip', collar_z='top of model extent',
                        sampling='truth at the cell holding the interval midpoint (nearest cell)',
                        remainder='final partial interval not sampled',
