@@ -2,7 +2,9 @@
 
 1. Wording: no label that presents output as meeting the standard, in any file of the
    package (code, docs, examples, rst, md), including negated and hyphenated forms.
-   Only the explicit phrase "not a compliance tool" is allowed.
+   Only the explicit phrase "not a compliance tool" is allowed (no per-file allowlist).
+   Claims of meeting, conforming or adhering to, or certification against a standard
+   are flagged when they name it; "the standard" unnamed stays neutral wording.
 2. No numeric defaults in the threshold-bearing modules (``THRESHOLD_MODULES`` of
    ``test_contracts``), extended to class/static methods, dataclass fields and numpy
    scalars, and required threshold arguments in the other modules.
@@ -97,26 +99,26 @@ FORBIDDEN_PATTERNS = {
                                        + r')?(?:' + _STD + r'|standard|code|reporting)',
     'claim to meet the standard': r'\b(?:meets?|satisf(?:y|ies)|in accordance with)' + _SEP + r'(?:the' + _SEP
                                   + r')?' + _STD,
+    'standard name + conformity label': _STD + _SEP + r'(?:2021' + _SEP + r')?(?:conform|certif|adher)',
+    'claim to conform to the standard': r'\b(?:conform(?:s|ed|ing)?|adher(?:e|es|ed|ing)|certifi(?:ed|cation))'
+                                        + _SEP + r'(?:to|with|under|against|by)' + _SEP + r'(?:the' + _SEP + r')?'
+                                        + _STD,
 }
 _FORBIDDEN = {label: re.compile(pattern) for label, pattern in FORBIDDEN_PATTERNS.items()}
-
-#: Known violations in files F5 does not own, exempted by file and exact phrase so the
-#: audit stays green; each is listed with a proposed rewording in the F5 hand-off. They
-#: describe what a test checks rather than label any output, but they still use the stem.
-KNOWN_EXCEPTIONS = {
-    'tests/test_plotting.py': ('no ' + _COMPLI + 'ance claim', 'claims ' + _COMPLI + 'ance'),
-}
+_COMMENT_PREFIX = re.compile(r'(?m)^[ \t]*#+:?[ \t]?')   # '# ' or '#: ' at the start of a comment line
+_EMPHASIS = re.compile(r'[*`]')                         # rst/markdown emphasis and literal marks
 
 
-def wording_violations(text: str, exempt=()) -> list:
+def wording_violations(text: str) -> list:
     """``(label, matched text)`` for every forbidden label in ``text``.
 
-    Whitespace is collapsed first (labels wrap across lines in docstrings and markdown),
-    then every occurrence of the allowed phrase (and of the ``exempt`` phrases) is removed.
+    Line-leading comment markers (``#``, ``#:``) and emphasis marks (``*``, backticks)
+    are removed and whitespace is collapsed first, because labels wrap across comment
+    lines in sphinx-gallery examples and across lines in docstrings and markdown; then
+    every occurrence of the allowed phrase is removed. There is no per-file allowlist.
     """
-    normalised = re.sub(r'\s+', ' ', text.lower())
-    for phrase in (ALLOWED_PHRASE,) + tuple(exempt):
-        normalised = normalised.replace(phrase, ' ')
+    normalised = _EMPHASIS.sub('', _COMMENT_PREFIX.sub('', text.lower()))
+    normalised = re.sub(r'\s+', ' ', normalised).replace(ALLOWED_PHRASE, ' ')
     return [(label, match.group(0)) for label, pattern in _FORBIDDEN.items() for match in pattern.finditer(normalised)]
 
 
@@ -133,6 +135,13 @@ def wording_violations(text: str, exempt=()) -> list:
     'the statement ' + 'complies with the ' + _STD.upper() + ' code',
     'this table meets the ' + _STD.upper() + ' requirements',
     'not a\n    ' + _COMPLI + 'ance check',                       # close to the allowed phrase, still flagged
+    '# the output is ' + _STD.upper() + '\n# ' + _COMPLI + 'ant',       # label wrapped across comment lines
+    '#: **not a ' + _COMPLI + 'ance**\n#: check',                      # wrapped near-miss in a comment
+    'figures that conform to the ' + _STD.upper() + ' standard',
+    'an ' + _STD.upper() + '-conformant statement',
+    _STD.upper() + ' certified blocks',
+    'the workflow adheres to ' + _STD.upper(),
+    'certified under ' + _STD + ' 2021',
 ])
 def test_wording_audit_flags_forbidden_labels(text):
     assert wording_violations(text), text
@@ -145,6 +154,12 @@ def test_wording_audit_flags_forbidden_labels(text):
     'standards/' + _STD + '_2021/table1_items.py',
     "FORBIDDEN_FRAGMENTS = ('" + _COMPLI + "an', '" + _STD + "')",  # test fragment, not a label
     'classification criteria chosen by the CP',
+    '# The package is **not a\n# ' + _COMPLI + 'ance\n# tool**.',     # allowed phrase wrapped across '# ' lines
+    '    #: *not a ' + _COMPLI + 'ance*\n    #: tool',                 # indented '#:' comment, split emphasis
+    'The package is ``not a ' + _COMPLI + 'ance tool``.',             # rst literal
+    'no claim of meeting the standard',                             # 'the standard' unnamed is neutral
+    'claims to meet the standard',
+    'x = 1  # see issue #12 on ' + _STD + '_2021 paths',
 ])
 def test_wording_audit_allows_neutral_text(text):
     assert wording_violations(text) == []
@@ -159,10 +174,8 @@ def test_no_forbidden_compliance_wording_in_the_package():
         if text is None:
             continue
         scanned += 1
-        exempt = KNOWN_EXCEPTIONS.get(path.relative_to(PACKAGE_DIR).as_posix(), ()) \
-            if PACKAGE_DIR in path.parents else ()
         problems += [f"{path.relative_to(REPO_ROOT)}: {label}: {match!r}"
-                     for label, match in wording_violations(text, exempt)]
+                     for label, match in wording_violations(text)]
     names = {p.name for p in files}
     assert {'DESIGN.md', 'README.rst', '__init__.py', 'statement.py'} <= names and scanned > 40
     assert not problems, '\n'.join(problems)

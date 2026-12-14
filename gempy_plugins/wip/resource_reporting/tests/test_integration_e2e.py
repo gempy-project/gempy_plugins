@@ -23,13 +23,13 @@ import math
 import warnings
 from types import SimpleNamespace
 
-import matplotlib
+import numpy as np
+import pytest
 
+matplotlib = pytest.importorskip('matplotlib')    # the figures need the viz extra
 matplotlib.use('Agg')
 
 import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import pytest  # noqa: E402
 from matplotlib.text import Text  # noqa: E402
 
 from gempy_plugins.property_estimation.block_model import BlockModel  # noqa: E402
@@ -69,7 +69,8 @@ MEASURED_MAX_DIST_NTH_HOLE_M = 16.    # CP-defined for this synthetic example
 INDICATED_MAX_DIST_NTH_HOLE_M = 30.   # CP-defined for this synthetic example
 INFERRED_MAX_DIST_NEAREST_M = 35.     # CP-defined for this synthetic example
 CUTOFF_PCT = .7                  # CP-defined for this synthetic example
-SLOPE_DEG = 45.                  # CP-defined for this synthetic example
+SLOPE_DEG = 75.                  # CP-defined for this synthetic example
+MINING_COST = 17.                # CP-defined for this synthetic example (synthetic currency per tonne)
 NOMINAL_SPACING_M = 20.          # CP-defined for this synthetic example (the drill pattern spacing)
 EXTRAPOLATION_FACTOR = 1.        # CP-defined for this synthetic example
 PANEL_REBLOCK = (4, 4, 4)        # CP-defined for this synthetic example
@@ -144,8 +145,8 @@ def build_pipeline(figure_dir=None):
     # economic-extraction test: constraining shell combined with a cut-off
     cutoff = apply_cutoff(block_model, CutoffRule('grade', '>=', CUTOFF_PCT, unit='%',
                                                   basis='in situ grade %, CP-defined for this synthetic example'))
-    params = rpeee.EconomicParameters(price=6000., recovery=.9, mining_cost=2., processing_cost=10., selling_cost=0.,
-                                      revenue_factor=1., slope_deg=SLOPE_DEG,
+    params = rpeee.EconomicParameters(price=6000., recovery=.9, mining_cost=MINING_COST, processing_cost=10.,
+                                      selling_cost=0., revenue_factor=1., slope_deg=SLOPE_DEG,
                                       basis='synthetic currency units; CP-defined for this synthetic example')
     value = rpeee.block_value(block_model, 'grade', params, density=None, grade_factor=.01)
     shell = rpeee.compute_pit_shell(block_model, value, slopes=SLOPE_DEG)
@@ -363,6 +364,14 @@ def test_shell_combined_with_cutoff_never_reports_waste(pipeline):
                                  density_basis='dry', by=('category', 'domain'), domains={'lower': p.domain})
     assert shell_only.total().tonnes > p.statement.total().tonnes
     assert shell_only.total().grades['grade'] < p.statement.total().grades['grade']
+    # and the shell binds: it leaves out classified cells that pass the cut-off, in every category,
+    # so the approved statement depends on the shell, not on the cut-off alone
+    excluded = cutoff.mask & ~shell.mask & classified
+    for category in RESOURCE_CATEGORIES:
+        assert (excluded & (p.classification.category == category.code)).any(), category
+    cutoff_only = build_statement(p.block_model, p.classification, cutoff, {'grade': '%'}, reference_point='in situ',
+                                  density_basis='dry', by=('category', 'domain'), domains={'lower': p.domain})
+    assert cutoff_only.total().tonnes > p.statement.total().tonnes
 
 
 def test_non_additive_variable_is_refused(pipeline):
