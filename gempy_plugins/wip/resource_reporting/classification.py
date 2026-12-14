@@ -12,7 +12,8 @@ Inputs
 ``indicators`` is any read-only ``Mapping[str, np.ndarray]`` of per-cell ``(n_cells,)``
 float arrays keyed by ``contracts.DiagnosticsKeys`` names (or clearly named extras),
 for example the ``ConfidenceIndicators`` returned by ``indicators.compute_indicators``
-or a plain dict. Only the keys named by the rules are read.
+or a plain dict. It is duck-typed (``in``, ``[]`` and iteration over keys); only the
+keys named by the rules are read.
 
 Rules and evaluation order
 --------------------------
@@ -36,10 +37,12 @@ matches nothing; ``assign_categories`` records it under ``all_nan_rules`` and em
 ``UserWarning``.
 
 A cell where **every** indicator referenced by the rules is NaN has no data to
-classify (outside the estimated domains, above topography ...). It stays
-``UNCLASSIFIED`` whatever the fallback, is never changed by smoothing and never
-votes; only an explicit override can give it a category. Its count is recorded as
-``no_data_cells``.
+classify (outside the estimated domains ...). It stays ``UNCLASSIFIED`` whatever the
+fallback, is never changed by smoothing and never votes; only an explicit override
+can give it a category. Its count is recorded as ``no_data_cells``. When
+``block_model`` is given, cells flagged in ``block_model.masks['above_topography']``
+(no material, C3) are treated the same way, whatever their indicator values, and
+counted as ``above_topography_cells``.
 
 Smoothing
 ---------
@@ -58,9 +61,11 @@ Smoothing
   components of one category within one domain whose volume (whole cells times
   ``block_model.cell_volume``) is strictly below ``min_volume_m3`` are reassigned,
   ``action='downgrade'`` to the next lower confidence category (MEASURED -> INDICATED
-  -> INFERRED -> UNCLASSIFIED) or ``action='unclassify'`` to UNCLASSIFIED. Components
-  are found once, on the categories at the start of the step, for each category in
-  ``categories``.
+  -> INFERRED -> UNCLASSIFIED) or ``action='unclassify'`` to UNCLASSIFIED. The
+  categories in ``categories`` are processed from most to least confident, each on the
+  current result, so a downgraded patch is checked again with the next category (an
+  isolated Measured cell inside Inferred ground does not survive as an isolated
+  Indicated cell when INDICATED is listed too).
 
 Cells flagged in ``block_model.masks['above_topography']`` and no-data cells never
 vote and are never changed by smoothing. Smoothing needs ``block_model`` (shape,
@@ -239,7 +244,8 @@ class MinContiguousVolume:
         return dict(method='min_contiguous_volume', min_volume_m3=self.min_volume_m3,
                     connectivity=self.connectivity, categories=[c.value for c in self.categories],
                     action=self.action, domain_bounded='(lith, fault)',
-                    volume_basis='whole cells x block_model.cell_volume', comparison='volume < min_volume_m3')
+                    volume_basis='whole cells x block_model.cell_volume', comparison='volume < min_volume_m3',
+                    order='categories from most to least confident, each on the running result')
 
 
 _SmoothingStep = Union[MajorityFilter, MinContiguousVolume]
@@ -360,21 +366,22 @@ def assign_categories(indicators: Mapping[str, np.ndarray], criteria: Classifica
     """
     if not isinstance(criteria, ClassificationCriteria):
         raise TypeError("criteria must be a ClassificationCriteria")
-    if not isinstance(indicators, Mapping):
-        raise TypeError("indicators must be a Mapping[str, np.ndarray]")
     values = _referenced_indicators(indicators, criteria, block_model)
     n_cells = next(iter(values.values())).size
     no_data = np.logical_and.reduce([np.isnan(v) for v in values.values()])
+    above = _above_topography(block_model)
+    if above is not None:
+        no_data = no_data | above
 
     category = np.full(n_cells, Category.UNCLASSIFIED.code, dtype=np.int8)
     unassigned = np.ones(n_cells, dtype=bool)
     rule_records, category_records, all_nan_rules = {}, {}, []
     evaluable = ~no_data
     for cat, rules in criteria.rules.items():
-        hit = np.ones(n_cells, dtype=bool)
+        hit = evaluable.copy()           # no-data and above-topography cells never match
         records = []
         for rule in rules:
-            passed = rule.evaluate(values[rule.indicator])
+            passed = rule.evaluate(values[rule.indicator]) & evaluable
             hit &= passed
             n_nan = int(np.isnan(values[rule.indicator][evaluable]).sum())
             if evaluable.any() and n_nan == int(evaluable.sum()):
@@ -407,6 +414,7 @@ def assign_categories(indicators: Mapping[str, np.ndarray], criteria: Classifica
         indicators_used=list(values),
         nan_policy=NAN_POLICY,
         no_data_cells=int(no_data.sum()),
+        above_topography_cells=None if above is None else int(above.sum()),
         nan_cells={name: int(np.isnan(v).sum()) for name, v in values.items()},
         rule_results=rule_records,
         category_results=category_records,
@@ -424,11 +432,27 @@ def assign_categories(indicators: Mapping[str, np.ndarray], criteria: Classifica
                                 rationale=criteria.rationale, record=jsonable(record))
 
 
+def _above_topography(block_model) -> Optional[np.ndarray]:
+    if block_model is None:
+        return None
+    above = getattr(block_model, 'masks', {}).get('above_topography')
+    if above is None:
+        return None
+    above = np.asarray(above, dtype=bool).reshape(-1)
+    if above.size != block_model.n_cells:
+        raise ValueError("block_model.masks['above_topography'] must have n_cells values")
+    return above
+
+
 def _referenced_indicators(indicators: Mapping[str, np.ndarray], criteria: ClassificationCriteria,
                            block_model) -> Dict[str, np.ndarray]:
     values: Dict[str, np.ndarray] = {}
     for name in criteria.indicator_names:
-        if name not in indicators:
+        try:
+            present = name in indicators
+        except TypeError:
+            raise TypeError("indicators must be a Mapping[str, np.ndarray]") from None
+        if not present:
             raise ValueError(f"indicator {name!r} named by a rule is missing; available: {sorted(indicators)}")
         array = np.asarray(indicators[name], dtype=float)
         if array.ndim != 1:
@@ -495,10 +519,7 @@ def _apply_smoothing(category: np.ndarray, smoothing: Smoothing, block_model, no
     if lith.size != n_cells or fault.size != n_cells:
         raise ValueError("block_model.lith and block_model.fault must have n_cells values")
     domain = np.unique(np.stack([lith, fault], axis=1), axis=0, return_inverse=True)[1].reshape(-1)
-    frozen = no_data.copy()
-    above = getattr(block_model, 'masks', {}).get('above_topography')
-    if above is not None:
-        frozen |= np.asarray(above, dtype=bool).reshape(-1)
+    frozen = no_data.copy()          # already includes cells above topography (_above_topography)
     records = []
     for index, step in enumerate(smoothing.steps):
         before = category.copy()
@@ -563,12 +584,11 @@ def _majority_filter(category, step: MajorityFilter, domain, frozen, resolution)
 def _min_contiguous_volume(category, step: MinContiguousVolume, domain, frozen, resolution, cell_volume: float):
     from scipy import ndimage
     structure = ndimage.generate_binary_structure(3, _CONNECTIVITY_RANK[step.connectivity])
-    start = category.copy()
     result = category.copy()
     removed: Dict[str, Dict[str, int]] = {}
-    for cat in step.categories:
+    for cat in step.categories:      # most to least confident, each on the running result
         target = (_DOWNGRADE[cat] if step.action == 'downgrade' else Category.UNCLASSIFIED).code
-        in_category = (start == cat.code) & ~frozen
+        in_category = (result == cat.code) & ~frozen
         n_components = n_removed = 0
         for dom in np.unique(domain[in_category]):
             labels, n_labels = ndimage.label((in_category & (domain == dom)).reshape(resolution), structure)

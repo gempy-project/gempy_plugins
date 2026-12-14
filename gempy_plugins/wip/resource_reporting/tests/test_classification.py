@@ -145,6 +145,33 @@ def test_accepts_any_mapping_and_records_estimation_method():
     assert result.record['estimation_method'] == 'finite_feature_simple_kriging'
 
 
+def test_accepts_duck_typed_mapping_without_abc_inheritance():
+    class DuckIndicators:                    # behaves as a read-only mapping without inheriting Mapping
+        def __init__(self, data):
+            self._data = data
+
+        def __getitem__(self, key):
+            return self._data[key]
+
+        def __contains__(self, key):
+            return key in self._data
+
+        def __iter__(self):
+            return iter(self._data)
+
+        def __len__(self):
+            return len(self._data)
+
+        def keys(self):
+            return self._data.keys()
+
+    result = assign_categories(DuckIndicators({'a': np.array([0., 2.])}),
+                               _criteria({Category.INDICATED: [Rule('a', '<', 1)]}))
+    np.testing.assert_array_equal(result.category, [I, U])
+    with pytest.raises(ValueError, match='missing'):
+        assign_categories(DuckIndicators({}), _criteria({Category.INDICATED: [Rule('a', '<', 1)]}))
+
+
 # ---------------------------------------------------------------------------
 # criteria validation
 # ---------------------------------------------------------------------------
@@ -279,13 +306,15 @@ def test_majority_filter_unclassified_and_no_data_cells():
     codes[1, 1, 0] = np.nan                  # no data: never given a category by smoothing
     no_data = _from_codes(codes, smoothing=Smoothing((MajorityFilter(26, 1, True),)), block_model=bm)
     assert no_data.category.reshape(3, 3)[1, 1] == U and no_data.record['no_data_cells'] == 1
-    # cells above topography never vote nor change
+    # cells above topography are never classified by rules, never vote and never change
     bm.masks['above_topography'] = np.zeros(9, dtype=bool)
     bm.masks['above_topography'][[0, 1, 2]] = True
     codes = np.full((3, 3, 1), float(I))
     codes[0, :, 0] = M
     above = _from_codes(codes, smoothing=Smoothing((MajorityFilter(26, 1, True),)), block_model=bm)
-    np.testing.assert_array_equal(above.category, codes.reshape(-1))
+    np.testing.assert_array_equal(above.category, [U, U, U] + [I] * 6)
+    assert above.record['above_topography_cells'] == 3 and above.record['no_data_cells'] == 3
+    assert above.record['smoothing_steps'][0]['cells_changed'] == 0
 
 
 def test_majority_filter_passes():
@@ -323,6 +352,48 @@ def test_min_contiguous_volume_removes_small_patches_within_domain():
     lith[4:, :, 0] = 2
     split = _from_codes(codes, smoothing=Smoothing((step,)), block_model=_block_model(lith, cell_volume=10.))
     assert (split.category != M).all()
+
+
+def test_min_contiguous_volume_downgrade_rechecks_lower_categories():
+    all_three = (Category.MEASURED, Category.INDICATED, Category.INFERRED)
+    codes = np.full((5, 5, 1), F)
+    codes[2, 2, 0] = M                       # isolated Measured cell in Inferred ground
+    bm = _block_model(np.ones((5, 5, 1), dtype=int), cell_volume=1.)
+    step = MinContiguousVolume(2., 6, (Category.MEASURED, Category.INDICATED), 'downgrade')
+    result = _from_codes(codes, smoothing=Smoothing((step,)), block_model=bm)
+    assert (result.category == F).all()
+    assert result.record['smoothing_steps'][0]['transitions'] == {'measured->inferred': 1}
+    # a small Measured core inside a small Indicated ring, in Inferred ground
+    codes = np.full((5, 5, 1), F)
+    codes[1:4, 1:4, 0] = I
+    codes[2, 2, 0] = M
+    small = MinContiguousVolume(10., 6, all_three, 'downgrade')
+    assert (_from_codes(codes, smoothing=Smoothing((small,)), block_model=bm).category == F).all()
+    ring_kept = MinContiguousVolume(5., 6, all_three, 'downgrade')
+    kept = _from_codes(codes, smoothing=Smoothing((ring_kept,)), block_model=bm).category.reshape(5, 5)
+    assert (kept[1:4, 1:4] == I).all() and (kept == I).sum() == 9
+
+
+def test_three_dimensional_offsets_follow_resolution_order():
+    resolution = (3, 4, 5)
+    bm = _block_model(np.ones(resolution, dtype=int), cell_volume=1.)
+
+    def flat(*ijk):
+        return np.ravel_multi_index(ijk, resolution)
+
+    codes = np.full(60, float(I))
+    codes[[flat(0, 0, 0), flat(1, 1, 1)]] = M          # corner-adjacent pair: connected only with 26
+    codes[[flat(2, 3, 4), flat(1, 2, 4)]] = M          # edge-adjacent pair: connected with 18 and 26
+    n_measured = {}
+    for connectivity in (6, 18, 26):
+        step = MinContiguousVolume(2., connectivity, (Category.MEASURED,), 'unclassify')
+        n_measured[connectivity] = int((_from_codes(codes, smoothing=Smoothing((step,)),
+                                                    block_model=bm).category == M).sum())
+    assert n_measured == {6: 0, 18: 2, 26: 4}
+    codes = np.full(60, float(I))
+    codes[flat(1, 2, 3)] = M                           # interior cell with 6 face neighbours
+    result = _from_codes(codes, smoothing=Smoothing((MajorityFilter(6, 1, False),)), block_model=bm)
+    assert (result.category == I).all()
 
 
 def test_min_contiguous_volume_connectivity_and_categories():
