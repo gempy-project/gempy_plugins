@@ -90,6 +90,7 @@ _PRODUCT_COLORS = SERIES_COLORS[1:]   # products never share the 'Retained' colo
 
 _CAPTION_CHARS_PER_INCH = 17    # formatting knob: caption wrap width per inch of figure (not a threshold)
 _CAPTION_LINE_SPACING = 1.3     # formatting knob: caption line height as a multiple of its font size
+_RPEEE_H_PAD_IN = 0.1           # formatting knob: plot_rpeee vertical layout padding, inches (matplotlib: 0.042)
 _RECORD_VALUE_CHARS = 40        # formatting knob: longest text value shown in a caption
 _RECORD_PAIRS_PER_STEP = 6      # formatting knob: settings shown per RPEEE step in a caption
 _AXIS_NAMES = 'xyz'
@@ -729,6 +730,7 @@ def plot_rpeee(rpeee: RPEEEResult, block_model: 'BlockModel', *, section, show_s
     layout = 'compressed' if aspect == 'equal' else 'constrained'
     fig, axes = plt.subplots(1, n_panels, figsize=figsize or (1 + 3.5 * n_panels, 4.5), layout=layout,
                              squeeze=False)
+    fig.get_layout_engine().set(h_pad=_RPEEE_H_PAD_IN)   # room between the suptitle and larger (e.g. seaborn talk) titles
     axes = axes[0]
     material = _material(block_model)
     s = None
