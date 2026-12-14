@@ -53,8 +53,9 @@ active nodes of each panel inside the populated cells (equal weight per node). A
 that straddles two engines (units) gets one group per engine, and each cell takes the
 value of its own engine's group. ``sim_cv_panel`` is the coefficient of variation
 (``std(ddof=1) / |mean|``) over realizations of the tonnage-weighted panel mean
-(volume-weighted when the block model has no density, recorded); without ``panel``
-each cell is its own panel (support ``'cell'``).
+(volume-weighted when the block model has no density, recorded). Without ``panel``,
+``sim_cv_panel`` stays NaN (it is a panel quantity) and the per-cell CV goes to the
+extra key ``x_sim_cv_cell`` (point support).
 
 Distances
 ---------
@@ -71,7 +72,10 @@ Domain stability
 With a ``domain_ensemble`` (``contracts.DomainEnsembleLike``),
 ``domain_probability`` is ``ensemble.probability(domain)`` when ``domain`` is given;
 otherwise, per cell, the fraction of realizations in which the cell has its block-model
-domain (``(lith, fault)``; lith only when the ensemble has no fault blocks).
+domain (``(lith, fault)``). When the ensemble has no fault blocks (``fault is None``)
+only lith ids are compared, also for ``domain`` (the fraction of realizations whose
+lith is one of the domain's lith ids), so a key with a non-zero fault id is not
+silently 0.
 ``domain_entropy`` is ``ensemble.entropy()``.
 
 Evidence: ``T1-4.4(i)`` (``contracts.REPORT_ITEM_IDS['indicators']``). Everything is
@@ -601,19 +605,23 @@ def _simulation_key(builder: _Builder, block_model, realizations, panels, domain
     if panels is None:
         mean = _cellwise_mean(values)
         std = _cellwise_std(values, mean)
-        support, extra = 'cell', {}
+        with np.errstate(invalid='ignore', divide='ignore'):
+            cv = np.where(mean != 0, std / np.abs(np.where(mean != 0, mean, 1.)), np.nan)
+        builder.offer('x_sim_cv_cell', cv, 'realizations', support='point (cell centre)', **info)
+        builder.note(K.SIM_CV_PANEL, 'no panel given (sim_cv_panel is a panel quantity; the per-cell CV is in '
+                                     'x_sim_cv_cell)')
+        return
     else:
         from .panels import panel_means
         means, _, covered, _ = panel_means(values, panels)
         panel_mean = means.mean(axis=0)
         panel_std = means.std(axis=0, ddof=1)
         mean, std = panels.broadcast(panel_mean), panels.broadcast(panel_std)
-        support = 'panel'
         extra = dict(reblock=list(panels.reblock), panel_weighting=panels.weighting,
                      panels_without_coverage=int(np.sum(covered == 0)))
     with np.errstate(invalid='ignore', divide='ignore'):
         cv = np.where(mean != 0, std / np.abs(np.where(mean != 0, mean, 1.)), np.nan)
-    if not builder.offer(K.SIM_CV_PANEL, cv, 'realizations', support=support, **info, **extra):
+    if not builder.offer(K.SIM_CV_PANEL, cv, 'realizations', support='panel', **info, **extra):
         builder.note(K.SIM_CV_PANEL, 'realizations do not populate the requested cells')
 
 
@@ -641,12 +649,17 @@ def _domain_keys(builder: _Builder, block_model, ensemble, domain) -> None:
     if lith.ndim != 2 or lith.shape[1] != builder.n_cells:
         raise ValueError(f"domain_ensemble.lith has shape {lith.shape}; expected (n_realizations, {builder.n_cells})")
     n_real = int(lith.shape[0])
-    if domain is not None:
+    fault = getattr(ensemble, 'fault', None)
+    if domain is not None and fault is None:
+        keys = list(domain) if isinstance(domain[0], tuple) else [domain]
+        lith_ids = sorted({int(key[0]) for key in keys})
+        probability = np.isin(lith, lith_ids).mean(axis=0)
+        method = f"fraction of realizations with lith in {lith_ids} (ensemble has no fault blocks)"
+    elif domain is not None:
         probability = ensemble.probability(domain)
         method = 'ensemble.probability(domain)'
     else:
         member = lith == np.asarray(block_model.lith)[None, :]
-        fault = getattr(ensemble, 'fault', None)
         if fault is not None:
             member &= np.asarray(fault) == np.asarray(block_model.fault)[None, :]
             method = "fraction of realizations with the cell's block-model (lith, fault) domain"

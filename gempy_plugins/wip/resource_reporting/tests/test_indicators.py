@@ -271,8 +271,10 @@ def test_sim_cv_per_cell_and_per_panel():
     realizations = PropertyRealizations(values, [(1, 0)], np.array([1, 1, 1]), name='cu')
     ind = compute_indicators(bm, None, realizations=realizations)
     expected = values.std(axis=0, ddof=1) / values.mean(axis=0)
-    np.testing.assert_allclose(ind[K.SIM_CV_PANEL], expected)
-    assert ind.metadata['provenance'][K.SIM_CV_PANEL]['support'] == 'cell'
+    np.testing.assert_allclose(ind['x_sim_cv_cell'], expected)
+    assert np.isnan(ind[K.SIM_CV_PANEL]).all()          # a panel quantity: never filled at cell support
+    assert 'no panel given' in ind.metadata['provenance'][K.SIM_CV_PANEL]['reason']
+    validate_diagnostics(dict(ind), (4,), allow_extra=True)
     # panels of 2 cells, volume-weighted (no density): panel means (1.5, 2.5, 2) and (3, 6, 9)
     paneled = compute_indicators(bm, None, realizations=realizations, panel=PanelScheme(reblock=(2, 1, 1)))
     cv0 = np.std([1.5, 2.5, 2.], ddof=1) / 2.
@@ -292,8 +294,11 @@ def test_sim_cv_zero_mean_and_single_realization_are_nan():
     bm = grid_model((2, 1, 1), {(1, 0): np.ones(2)})
     realizations = PropertyRealizations(np.array([[-1., 1.], [1., 1.]]), [(1, 0)], np.zeros(2, int))
     ind = compute_indicators(bm, None, realizations=realizations)
-    assert np.isnan(ind[K.SIM_CV_PANEL][0]) and ind[K.SIM_CV_PANEL][1] == 0.
-    single = compute_indicators(bm, None, realizations=PropertyRealizations(np.ones((1, 2)), [(1, 0)], np.zeros(1)))
+    assert np.isnan(ind['x_sim_cv_cell'][0]) and ind['x_sim_cv_cell'][1] == 0.
+    paneled = compute_indicators(bm, None, realizations=realizations, panel=PanelScheme(reblock=(1, 1, 1)))
+    assert np.isnan(paneled[K.SIM_CV_PANEL][0]) and paneled[K.SIM_CV_PANEL][1] == 0.
+    single = compute_indicators(bm, None, realizations=PropertyRealizations(np.ones((1, 2)), [(1, 0)], np.zeros(1)),
+                                panel=PanelScheme(reblock=(1, 1, 1)))
     assert np.isnan(single[K.SIM_CV_PANEL]).all()
     assert 'fewer than two' in single.metadata['provenance'][K.SIM_CV_PANEL]['reason']
 
@@ -307,7 +312,11 @@ def test_domain_probability_and_entropy():
     np.testing.assert_allclose(ind[K.DOMAIN_ENTROPY], ensemble.entropy())
     in_domain = compute_indicators(bm, None, domain_ensemble=ensemble, domain=(1, 0))
     np.testing.assert_allclose(in_domain[K.DOMAIN_PROBABILITY], [1., 2 / 3, 1 / 3, np.nan])
-    assert in_domain.metadata['provenance'][K.DOMAIN_PROBABILITY]['method'] == 'ensemble.probability(domain)'
+    assert 'no fault blocks' in in_domain.metadata['provenance'][K.DOMAIN_PROBABILITY]['method']
+    with_faults = DomainEnsemble(ensemble.lith, fault=np.zeros((3, 4), int))
+    faulted = compute_indicators(bm, None, domain_ensemble=with_faults, domain=(1, 0))
+    np.testing.assert_allclose(faulted[K.DOMAIN_PROBABILITY], [1., 2 / 3, 1 / 3, np.nan])
+    assert faulted.metadata['provenance'][K.DOMAIN_PROBABILITY]['method'] == 'ensemble.probability(domain)'
 
 
 def test_domain_probability_uses_fault_blocks_when_present():
@@ -364,3 +373,12 @@ def test_indicators_module_has_no_numeric_defaults():
                 default = parameter.default
                 assert isinstance(default, bool) or not isinstance(default, (int, float)), \
                     f"{function.__qualname__}({parameter.name}={default!r})"
+
+
+def test_domain_probability_with_fault_key_and_lith_only_ensemble():
+    bm = grid_model((2, 1, 1), {(1, 0): [1., 0.], (1, 1): [0., 1.]})
+    bm.lith, bm.fault = np.array([1, 1]), np.array([0, 1])
+    ensemble = DomainEnsemble(np.array([[1, 2], [1, 1]]))          # lith only (fault=None)
+    ind = compute_indicators(bm, None, domain_ensemble=ensemble, domain=(1, 1))
+    np.testing.assert_allclose(ind[K.DOMAIN_PROBABILITY], [np.nan, .5])
+    assert 'no fault blocks' in ind.metadata['provenance'][K.DOMAIN_PROBABILITY]['method']
