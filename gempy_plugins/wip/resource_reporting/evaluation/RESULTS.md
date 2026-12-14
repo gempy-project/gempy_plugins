@@ -7,7 +7,7 @@ Command: `python -m gempy_plugins.wip.resource_reporting.evaluation.run_evaluati
 ## Run
 
 - Configuration: `full`. Full configuration: four regular drilling designs at 2a, a, a/2 and a/4 (a = variogram range) and one clustered design, every design drilled on the same truth seeds (paired). Every number below is an evaluation design choice for this synthetic study, not a recommended value; the classification thresholds are labelled inside each criteria set.
-- Generated (UTC): 2026-12-14T13:29:14+00:00; wall time 298.7 s with 24 worker process(es); replicate time 5410.1 s in total, 149.3 s at most.
+- Generated (UTC): 2026-12-14T13:57:20+00:00; wall time 271.0 s with 24 worker process(es); replicate time 5185.8 s in total, 149.1 s at most.
 - Replicates: 150 of 150 (design x truth seed) completed; 0 failed (listed under Failures).
 - Truth seeds (30): 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030. Drilling, geology-ensemble and simulation seeds are derived from (truth seed, design, tag) with `numpy.random.SeedSequence`; the estimator basis seed is the truth seed plus 7919.
 - Python 3.13.9 (cpython) on Linux-7.2.11-arch1-1-x86_64-with-glibc2.44. Code actually imported (module `__version__`, git commit of its source tree, `+dirty` when it has uncommitted changes) and the installed package metadata, which can differ with editable installs:
@@ -16,18 +16,18 @@ Command: `python -m gempy_plugins.wip.resource_reporting.evaluation.run_evaluati
 |---|---|---|---|
 | gempy | 2026.2.0a5.dev0+g0a33c4cf3.d20261127 | 1807c972 | 2026.0.4.dev14+gd53032ea8.d20260711 |
 | gempy_engine | 2026.0.4.dev21+gc2ee66be6 | b9e55112 | 2026.0.4.dev21+gc2ee66be6 |
-| gempy_plugins | 2026.2.0a5.dev0+g0a33c4cf3.d20261127 | 8947ea1 | 2023.2.1.dev9+gb9ed47b2b.d20260616 |
+| gempy_plugins | 2026.2.0a5.dev0+g0a33c4cf3.d20261127 | 681a8a5 | 2023.2.1.dev9+gb9ed47b2b.d20260616 |
 | numpy | 2.4.4 | n/a | 2.4.4 |
 | scipy | 1.17.1 | n/a | 1.17.1 |
 | torch | 2.11.0+cu130 | n/a | 2.11.0 |
 
 | design | pattern | spacing | seeds | completed | failed | holes in unit, mean (sd) | samples in unit, mean (sd) | seconds per replicate |
 |---|---|---|---|---|---|---|---|---|
-| 2a | regular | 40 m | 30 | 30 | 0 | 2.0 (0.0) | 12.1 (1.4) | 6.9 (1.4) |
-| a | regular | 20 m | 30 | 30 | 0 | 10.0 (0.0) | 60.2 (7.1) | 8.7 (1.4) |
-| a/2 | regular | 10 m | 30 | 30 | 0 | 40.0 (0.0) | 240.8 (27.0) | 20.8 (3.1) |
-| a/4 | regular | 5 m | 30 | 30 | 0 | 160.0 (0.0) | 962.1 (106.7) | 131.3 (15.0) |
-| clustered | clustered | 24 holes in 4 clusters of radius 8 m | 30 | 30 | 0 | 24.0 (0.0) | 145.0 (16.1) | 12.7 (2.2) |
+| 2a | regular | 40 m | 30 | 30 | 0 | 2.0 (0.0) | 12.1 (1.4) | 7.1 (1.1) |
+| a | regular | 20 m | 30 | 30 | 0 | 10.0 (0.0) | 60.2 (7.1) | 8.7 (1.7) |
+| a/2 | regular | 10 m | 30 | 30 | 0 | 40.0 (0.0) | 240.8 (27.0) | 21.0 (3.2) |
+| a/4 | regular | 5 m | 30 | 30 | 0 | 160.0 (0.0) | 962.1 (106.7) | 123.3 (17.8) |
+| clustered | clustered | 24 holes in 4 clusters of radius 8 m | 30 | 30 | 0 | 24.0 (0.0) | 145.0 (16.1) | 12.9 (1.7) |
 
 ## Settings
 
@@ -90,6 +90,16 @@ Coverage is the share of panels whose true value lies inside the central interva
 | a/2 | 30 | 0.486 [0.465, 0.506] | 0.077 (0.009) | 0.779 [0.760, 0.797] | 0.147 (0.018) | 0.876 [0.860, 0.892] | 0.189 (0.024) |
 | a/4 | 30 | 0.453 [0.436, 0.471] | 0.021 (0.001) | 0.758 [0.742, 0.774] | 0.041 (0.002) | 0.855 [0.842, 0.869] | 0.052 (0.002) |
 | clustered | 30 | 0.450 [0.420, 0.481] | 0.231 (0.051) | 0.737 [0.704, 0.769] | 0.469 (0.118) | 0.843 [0.819, 0.868] | 0.624 (0.165) |
+
+### Control, truth domain: the truth's own basis and the oracle transform (no basis or transform mismatch; a harness check, not an evaluation of the estimator): panel grade
+
+| design | replicates | 0.5: mean [CI] | 0.5: median rel. half-width | 0.8: mean [CI] | 0.8: median rel. half-width | 0.9: mean [CI] | 0.9: median rel. half-width |
+|---|---|---|---|---|---|---|---|
+| 2a | 30 | 0.487 [0.465, 0.508] | 0.306 (0.004) | 0.780 [0.757, 0.803] | 0.611 (0.006) | 0.877 [0.860, 0.893] | 0.816 (0.009) |
+| a | 30 | 0.479 [0.461, 0.498] | 0.239 (0.005) | 0.788 [0.769, 0.806] | 0.471 (0.011) | 0.891 [0.878, 0.904] | 0.616 (0.014) |
+| a/2 | 30 | 0.502 [0.481, 0.524] | 0.076 (0.006) | 0.795 [0.776, 0.815] | 0.145 (0.012) | 0.899 [0.887, 0.911] | 0.187 (0.015) |
+| a/4 | 30 | 0.473 [0.453, 0.494] | 0.021 (0.001) | 0.786 [0.771, 0.800] | 0.040 (0.001) | 0.883 [0.873, 0.893] | 0.051 (0.002) |
+| clustered | 30 | 0.495 [0.478, 0.513] | 0.246 (0.021) | 0.805 [0.790, 0.820] | 0.485 (0.048) | 0.899 [0.887, 0.910] | 0.636 (0.065) |
 
 ### Truth domain, fitted variogram: panel grade
 
@@ -302,6 +312,7 @@ Cut-offs [0.5, 1.0, 1.5, 2.0, 3.0] (%; grade >= cut-off; CP-defined for this syn
 - `true_domain/true_variogram_dense_basis`: under-coverage (between-replicate CI below the expected coverage) at 2a @ 0.5 (0.426), 2a @ 0.8 (0.686), 2a @ 0.9 (0.786), a @ 0.5 (0.464), a @ 0.8 (0.757), a @ 0.9 (0.860), a/2 @ 0.9 (0.871), a/4 @ 0.5 (0.453), a/4 @ 0.8 (0.742), a/4 @ 0.9 (0.848), clustered @ 0.5 (0.458), clustered @ 0.8 (0.746), clustered @ 0.9 (0.845).
 - `true_domain/true_variogram_oracle_transform`: under-coverage (between-replicate CI below the expected coverage) at a/2 @ 0.5 (0.457), a/2 @ 0.8 (0.744), a/2 @ 0.9 (0.844), a/4 @ 0.5 (0.413), a/4 @ 0.8 (0.694), a/4 @ 0.9 (0.804).
 - `true_domain/matched_basis_control`: under-coverage (between-replicate CI below the expected coverage) at 2a @ 0.5 (0.423), 2a @ 0.8 (0.682), 2a @ 0.9 (0.794), a @ 0.8 (0.760), a @ 0.9 (0.858), a/4 @ 0.5 (0.453), a/4 @ 0.8 (0.758), a/4 @ 0.9 (0.855), clustered @ 0.5 (0.450), clustered @ 0.8 (0.737), clustered @ 0.9 (0.843).
+- `true_domain/matched_basis_oracle_control`: under-coverage (between-replicate CI below the expected coverage) at a/4 @ 0.5 (0.473).
 - `true_domain/fitted_variogram`: under-coverage (between-replicate CI below the expected coverage) at a @ 0.5 (0.449), a @ 0.8 (0.735), a @ 0.9 (0.841), a/4 @ 0.5 (0.449), a/4 @ 0.8 (0.723), a/4 @ 0.9 (0.826), clustered @ 0.5 (0.436), clustered @ 0.8 (0.705), clustered @ 0.9 (0.806).
 - `reinterpolated/true_variogram`: under-coverage (between-replicate CI below the expected coverage) at 2a @ 0.5 (0.425), 2a @ 0.8 (0.685), 2a @ 0.9 (0.793), a @ 0.5 (0.462), a @ 0.8 (0.755), a @ 0.9 (0.856), a/2 @ 0.5 (0.452), a/2 @ 0.8 (0.737), a/2 @ 0.9 (0.840), a/4 @ 0.5 (0.401), a/4 @ 0.8 (0.681), a/4 @ 0.9 (0.787), clustered @ 0.5 (0.447), clustered @ 0.8 (0.726), clustered @ 0.9 (0.832).
 - `content/fixed_geology`: under-coverage (between-replicate CI below the expected coverage) at 2a @ 0.8 (0.672), 2a @ 0.9 (0.755), a @ 0.5 (0.442), a @ 0.8 (0.695), a @ 0.9 (0.784), a/2 @ 0.5 (0.399), a/2 @ 0.8 (0.645), a/2 @ 0.9 (0.735), a/4 @ 0.5 (0.401), a/4 @ 0.8 (0.681), a/4 @ 0.9 (0.787), clustered @ 0.5 (0.416), clustered @ 0.8 (0.617), clustered @ 0.9 (0.699).
@@ -310,6 +321,7 @@ Cut-offs [0.5, 1.0, 1.5, 2.0, 3.0] (%; grade >= cut-off; CP-defined for this syn
 - Change of the mean 0.9 coverage with the denser estimator basis (arm `true_domain/true_variogram_dense_basis` minus `true_domain/true_variogram`): 2a -0.007, a +0.003, a/2 +0.036, a/4 +0.062, clustered +0.011.
 - Change of the mean 0.9 coverage with the oracle transform (arm `true_domain/true_variogram_oracle_transform` minus `true_domain/true_variogram`): 2a +0.084, a +0.025, a/2 +0.008, a/4 +0.018, clustered +0.051.
 - Change of the mean 0.9 coverage with the matched-basis control (truth basis) (arm `true_domain/matched_basis_control` minus `true_domain/true_variogram`): 2a +0.001, a +0.001, a/2 +0.041, a/4 +0.070, clustered +0.009.
+- Change of the mean 0.9 coverage with the matched-basis oracle control (truth basis and oracle transform) (arm `true_domain/matched_basis_oracle_control` minus `true_domain/true_variogram`): 2a +0.084, a +0.034, a/2 +0.064, a/4 +0.098, clustered +0.064.
 - Change of the mean 0.9 coverage with the fitted variogram (arm `true_domain/fitted_variogram` minus `true_domain/true_variogram`): a -0.016, a/2 +0.032, a/4 +0.040, clustered -0.029.
 - Criteria set `distance`: pooled `grade_mae_rel` monotone at 2a, a, a/2, clustered; not monotone at no design; untestable at a/4.
 - Criteria set `panel_precision`: pooled `grade_mae_rel` monotone at 2a, a/2, a/4, clustered; not monotone at no design; untestable at a.
@@ -320,6 +332,7 @@ Cut-offs [0.5, 1.0, 1.5, 2.0, 3.0] (%; grade >= cut-off; CP-defined for this syn
 - M7 at a/4: mean |relative error| of metal above cut-off 0.220 for the kriged curve and 0.051 for the mean simulated curve.
 - M7 at clustered: mean |relative error| of metal above cut-off 0.409 for the kriged curve and 0.372 for the mean simulated curve.
 - Domain probability: the ensemble Brier score is below the deterministic one at 2a, a, a/2, clustered.
+- Domain probability, every design pooled: in 3 of 4 interior bins with a mean forecast of at least 0.5 the observed frequency lies below the forecast (CI excludes it), most populated [0.8, 0.9): 3553 cells, forecast 0.844, observed 0.727; in 3 of 4 interior bins below 0.5 it lies above, most populated [0.1, 0.2): 4109 cells, forecast 0.136, observed 0.231. The tilt-only geological ensemble is under-dispersed: its probabilities are too close to 0 and 1, so it understates geological uncertainty.
 - M4: largest |computed - expected| extrapolated share 0.0004.
 - Every replicate completed.
 
@@ -331,11 +344,11 @@ No `gempy_plugins` warning was raised during the replicates.
 
 ## Caveats
 
-- The truth comes from the same finite-feature simulator family as the estimator (Gaussian covariance, zero nugget). Each truth is one draw of a finite-feature field (its own basis seed and n_frequencies), so its realised covariance differs from the nominal Gaussian model that the "true variogram" arms use; the estimator uses another basis seed and basis size and noisy assays. The matched-basis control shows how much of the under-coverage comes from that mismatch. Real grades add a nugget, non-Gaussian continuity and non-stationarity, which this study does not have.
+- The truth comes from the same finite-feature simulator family as the estimator (Gaussian covariance, zero nugget). Each truth is one draw of a finite-feature field (its own basis seed and n_frequencies), so its realised covariance differs from the nominal Gaussian model that the "true variogram" arms use; the estimator uses another basis seed and basis size and noisy assays. The matched-basis control shows how much of the under-coverage comes from that mismatch, and the matched-basis oracle control (truth basis and the known lognormal law) whether the harness reaches nominal coverage once both the basis and the transform match. Real grades add a nugget, non-Gaussian continuity and non-stationarity, which this study does not have.
 - The estimator works on Euclidean cell centres, the metric of the truth; geological-coordinate embeddings are not evaluated here.
 - One geometry family (dipping layers with a gentle fold), no faults, vertical holes only; the 2a design has very few holes (the model is 40 m wide in y).
 - Samples are point values at cell centres (sample length = cell height); panels average cell-centre realizations, so panel support is exact but the cell support is point support.
-- At a/4 the hole spacing equals the cell size, so every column is drilled.
+- Samples logged in the unit per cell of the true mineralised domain, mean over replicates (one sample per cell crossed, since the sample length is the cell height): 2a 0.01 (12 samples for 962 cells), a 0.06 (60 samples for 962 cells), a/2 0.25 (241 samples for 962 cells), a/4 1.00 (962 samples for 962 cells), clustered 0.15 (145 samples for 962 cells). At a/4 (share at least 0.9) nearly every cell of the domain holds a sample, so M1, M2 and M7 there test the filtering of assay noise, not interpolation.
 - Logged contacts are exact cell-face crossings of the truth, so at a/4 (every column drilled) the re-interpolated domain equals the true one and M5 and M6 are trivially perfect there.
 - Panel intervals carry only the uncertainty in the realizations: the fixed-domain arms ignore geological uncertainty and every arm except the fitted one ignores variogram uncertainty.
 - The geological ensemble only tilts orientations with the logged contacts fixed; it does not represent other interpretations (missed units, faults), so domain probabilities are conditional on this model.
