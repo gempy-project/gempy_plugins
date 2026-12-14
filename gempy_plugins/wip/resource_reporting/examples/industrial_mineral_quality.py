@@ -10,9 +10,10 @@ the moduli derived from them) rather than by a single grade.
    :class: note
 
    :Install: ``pip install "gempy_plugins[resource-reporting,resource-reporting-viz]"``
-             (the ``-viz`` extra is only needed for the figures)
+             (both extras: the example imports matplotlib for its figures)
    :Beyond core GemPy: ``gempy_plugins`` (wip resource-reporting helpers, drillholes,
                        compositing, block model and multivariate estimation),
+                       ``torch`` (loaded when ``gempy_plugins`` is imported),
                        ``gstools`` (variogram models and kriging),
                        ``scipy`` (neighbour search and connected components),
                        ``matplotlib`` (sections of categories and of the extraction test)
@@ -90,8 +91,9 @@ OXIDES = ['CaO', 'MgO', 'SiO2', 'Al2O3', 'Fe2O3']
 # gently dipping layer cake on a 100 m x 40 m x 100 m extent) and fills both
 # mineralised units with five correlated oxide fields. Each unit has its own mean
 # quality; the correlations follow the usual pattern of a limestone diluted by clay
-# (CaO falls as SiO2, Al2O3 and Fe2O3 rise). All of these values are *CP-defined for
-# this synthetic example*: they make a plausible deposit, not a model of a real one.
+# (CaO falls as SiO2, Al2O3 and Fe2O3 rise). These values are parameters of the
+# synthetic world, unknown to the CP and not CP judgements: they make a plausible
+# deposit, not a model of a real one.
 
 # %%
 truth_geometry = 'dipping'
@@ -103,21 +105,21 @@ def per_unit(marl_value, limestone_value):
     return {marl: marl_value, limestone: limestone_value}
 
 
-quality_variables = {                      # CP-defined for this synthetic example
+quality_variables = {                      # parameters of the synthetic world, unknown to the CP
     'CaO': dict(distribution='normal', mean=per_unit(43.0, 51.0), std=2.0, unit='%'),
     'MgO': dict(distribution='lognormal', mean=per_unit(np.log(1.6), np.log(1.5)), std=0.40, unit='%'),
     'SiO2': dict(distribution='lognormal', mean=per_unit(np.log(12.5), np.log(4.0)), std=0.30, unit='%'),
     'Al2O3': dict(distribution='lognormal', mean=per_unit(np.log(3.4), np.log(1.0)), std=0.30, unit='%'),
     'Fe2O3': dict(distribution='lognormal', mean=per_unit(np.log(1.7), np.log(0.5)), std=0.25, unit='%'),
 }
-quality_correlation = [                    # CP-defined for this synthetic example (order of OXIDES)
+quality_correlation = [                    # synthetic world, unknown to the CP (order of OXIDES)
     [1.0, -0.4, -0.7, -0.6, -0.4],
     [-0.4, 1.0, 0.1, 0.1, 0.1],
     [-0.7, 0.1, 1.0, 0.6, 0.4],
     [-0.6, 0.1, 0.6, 1.0, 0.5],
     [-0.4, 0.1, 0.4, 0.5, 1.0],
 ]
-truth = make_quality_truth(              # range, anisotropy and density: CP-defined for this synthetic example
+truth = make_quality_truth(              # range, anisotropy and density: synthetic world, unknown to the CP
     truth_geometry, truth_resolution, seed=SEED, range_m=40., anisotropy=(1.0, 0.4),
     variables=quality_variables, correlation=quality_correlation,
     density_mean=2.6, density_std=0.04, density_correlation={'CaO': 0.3}, density_basis='dry',
@@ -129,7 +131,7 @@ print(f"model units: {geo_model.structural_frame.elements_names}; mineralised do
 # Drillholes and compositing
 # --------------------------
 # The campaign is drilled into the synthetic truth: vertical holes on a 10 m grid,
-# sampled every 2 m with 3 % assay noise (*CP-defined for this synthetic example*).
+# sampled every 2 m; the 3 % assay noise is a parameter of the synthetic world.
 # To get a realistic mix of drill densities we keep the full 10 m pattern in the west
 # and only every other hole along both axes (20 m) in the east. The holes come back as
 # collar, survey and assay tables, which we read as a geologist would, with the logged
@@ -137,7 +139,7 @@ print(f"model units: {geo_model.structural_frame.elements_names}; mineralised do
 
 # %%
 campaign = drill_regular(truth, 10., sample_length=2., seed=SEED, azimuth=0., dip=-90., jitter=1.0,
-                         assay_noise=0.03)          # spacing, lengths and noise: CP-defined for this synthetic example
+                         assay_noise=0.03)          # drilling campaign and synthetic-world noise; not thresholds
 collar = campaign.tables['collar']
 column, row = np.floor(collar['x'] / 10.).astype(int), np.floor(collar['y'] / 10.).astype(int)
 kept_holes = collar['hole_id'][(column < 5) | ((column % 2 == 1) & (row % 2 == 0))]
@@ -266,7 +268,9 @@ print("non-additive fields:", sorted(k for k, d in block_model.metadata['derived
 #    at most 3 %, LSF at least 90 and SM at least 2.
 #
 # A block that meets both goes to the product with priority 1, so limestone that
-# misses the high-calcium limits can still be raw-mix feed. Using a modulus in a
+# misses the high-calcium limits can still be raw-mix feed. The raw-mix limits bound
+# LSF from below only, so high-lime limestone also qualifies here; a real raw-mix
+# specification bounds LSF on both sides, reached by blending. Using a modulus in a
 # block-wise limit is fine; only aggregating it needs care. The raw-mix feed comes
 # from both units with very different moduli, which is one reason to keep the unit in
 # the statement rows.
@@ -332,7 +336,13 @@ print("retained per step:", extraction.record['step_retained_cells'])
 # example*. A one-pass majority filter tidies isolated blocks; note that it flips a
 # block even on a single voting neighbour in the same unit (one of one is more than
 # half). Smoothing can therefore assign a category whose rules a block failed; both
-# are recorded in the transitions.
+# are recorded in the transitions. The distances are computed over marl and
+# limestone together, so they ignore the contact that estimation treats as a hard
+# boundary; with the same holes sampling both units this is a geometric choice.
+#
+# This example leaves out validation (swaths, cross-validation) and the clause 6.7
+# extrapolation figure for the Inferred material; the metallic example
+# (``metallic_resource.py``) shows both.
 
 # %%
 nth_hole = 3                               # CP-defined for this synthetic example
