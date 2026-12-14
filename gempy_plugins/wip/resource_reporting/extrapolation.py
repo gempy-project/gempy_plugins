@@ -25,7 +25,8 @@ range), and ``factor * nominal_spacing`` is compared with them in the same units
 Proportions are reported by tonnes (and volume) of the given mask, which should be
 the Inferred cells after the economic-extraction test; the function does not check
 what the mask holds. Tonnes come from ``property_estimation.tonnage.cell_tonnes``
-(all modelled material, ``domain=None``); without a density (``density`` argument or
+(all modelled material with ``domain=None``, else only the given domain key or group);
+without a density (``density`` argument or
 ``block_model.density``) a ``ValueError`` is raised, and so is a NaN density on a mask
 cell with modelled material. ``factor`` and ``nominal_spacing`` are required; there
 are no defaults. Evidence: ``C6.7`` and ``T1-4.2(ii)`` (``contracts.REPORT_ITEM_IDS``).
@@ -43,6 +44,7 @@ from .contracts import CATEGORY_ORDER, REPORT_ITEM_IDS, Category, EvidenceItem, 
 
 if TYPE_CHECKING:
     from gempy_plugins.property_estimation.block_model import BlockModel
+    from gempy_plugins.property_estimation.domains import DomainGroup, DomainKey
 
 __all__ = ['ExtrapolationReport', 'assess_extrapolation', 'max_distance_by_category', 'nearest_sample_distance',
            'BASES']
@@ -78,7 +80,9 @@ class ExtrapolationReport:
             extrapolated_tonnes=meta.get('extrapolated_tonnes'), mask_volume_m3=meta.get('mask_volume_m3'),
             extrapolated_volume_m3=meta.get('extrapolated_volume_m3'), n_mask_cells=meta.get('n_mask_cells'),
             n_extrapolated_cells=meta.get('n_extrapolated_cells'), max_distance_m=self.max_distance,
+            max_distance_extrapolated_m=meta.get('max_distance_extrapolated_m'),
             density_source=meta.get('density_source'), density_basis=meta.get('density_basis'),
+            domain=meta.get('domain'),
         )
         if self.basis == 'hull':
             clause_payload['hull_degenerate'] = meta.get('hull_degenerate')
@@ -201,22 +205,28 @@ def _inside_hull(points: np.ndarray, samples: np.ndarray):
 def assess_extrapolation(block_model: 'BlockModel', sample_xyz: np.ndarray, mask: np.ndarray, *, basis: str,
                          nominal_spacing: Optional[float], factor: Optional[float],
                          metric: Optional[Callable[[np.ndarray], np.ndarray]] = None,
-                         density: Optional[Union[float, np.ndarray]] = None) -> ExtrapolationReport:
+                         density: Optional[Union[float, np.ndarray]] = None,
+                         domain: Optional[Union['DomainKey', 'DomainGroup']] = None) -> ExtrapolationReport:
     """Assess extrapolation of ``mask`` cells beyond the samples.
 
     ``nominal_spacing`` and ``factor`` are required for ``basis='distance'`` (pass
     ``None`` explicitly for ``basis='hull'``). ``metric`` maps lag vectors ``(n, 3)``
     to isometrised lags ``(n, 3)`` (see the module docstring for the GSTools wrapper).
     ``density`` (scalar or ``(n_cells,)`` t/m3) overrides ``block_model.density`` as in
-    ``tonnage.cell_tonnes``.
+    ``tonnage.cell_tonnes``. ``domain`` (a domain key or group, keyword-only, added at
+    Gate 1) is passed to ``cell_tonnes`` and to the volume fraction, so with
+    supersampled fractions a mask meant for one domain counts only that domain's tonnes
+    and volume in boundary cells; ``None`` counts all modelled material.
 
     ``nominal_spacing`` may also be a ``spacing.SpacingResult``; its value is used and
     its method recorded. ``mask`` is bool ``(n_cells,)``. The returned
     ``extrapolated_mask`` is True only on mask cells. ``max_distance`` is the largest
-    nearest-sample distance over the mask cells, on either basis. An empty mask, or one
-    with zero tonnes, gives NaN proportions.
+    nearest-sample distance over the mask cells, on either basis;
+    ``metadata['max_distance_extrapolated_m']`` is the largest over the extrapolated
+    cells only (NaN when none is extrapolated). An empty mask, or one with zero tonnes,
+    gives NaN proportions.
     """
-    from gempy_plugins.property_estimation.tonnage import cell_tonnes
+    from gempy_plugins.property_estimation.tonnage import _domain_record, cell_tonnes
 
     if basis not in BASES:
         raise ValueError(f"basis must be one of {list(BASES)}, got {basis!r}")
@@ -240,8 +250,8 @@ def assess_extrapolation(block_model: 'BlockModel', sample_xyz: np.ndarray, mask
         raise ValueError("basis='hull' uses no spacing: pass nominal_spacing=None and factor=None explicitly")
 
     density_source = 'argument' if density is not None else 'block_model'
-    tonnes = cell_tonnes(block_model, density=density)             # raises without a density
-    fraction = block_model.domain_volume_fraction(None)
+    tonnes = cell_tonnes(block_model, domain=domain, density=density)   # raises without a density
+    fraction = block_model.domain_volume_fraction(domain)
     volume = float(block_model.cell_volume) * fraction
     missing = mask & np.isnan(tonnes)
     if missing.any():
@@ -253,7 +263,7 @@ def assess_extrapolation(block_model: 'BlockModel', sample_xyz: np.ndarray, mask
                           distance='euclidean' if metric is None else 'variogram-isometrised',
                           metric_evaluation=evaluation, density_source=density_source,
                           density_basis=getattr(block_model, 'density_basis', None), spacing_method=spacing_method,
-                          threshold_distance_m=None)
+                          threshold_distance_m=None, domain=_domain_record(domain))
     extrapolated = np.zeros(n_cells, dtype=bool)
     distance_words = 'Euclidean distance' if metric is None else 'variogram-isometrised distance (m along the major axis)'
     if basis == 'distance':
@@ -283,8 +293,11 @@ def assess_extrapolation(block_model: 'BlockModel', sample_xyz: np.ndarray, mask
     extrapolated_volume = float(volume[extrapolated].sum())
     if mask_tonnes == 0:
         warnings.warn("the supplied mask holds no tonnes: extrapolated proportions are NaN", stacklevel=2)
+    extrapolated_in_mask = extrapolated[np.flatnonzero(mask)]
     metadata.update(mask_tonnes=mask_tonnes, extrapolated_tonnes=extrapolated_tonnes, mask_volume_m3=mask_volume,
-                    extrapolated_volume_m3=extrapolated_volume, n_extrapolated_cells=int(extrapolated.sum()))
+                    extrapolated_volume_m3=extrapolated_volume, n_extrapolated_cells=int(extrapolated.sum()),
+                    max_distance_extrapolated_m=(float(distances[extrapolated_in_mask].max())
+                                                 if extrapolated_in_mask.any() else float('nan')))
     return ExtrapolationReport(
         basis=basis, basis_text=basis_text, factor=factor, nominal_spacing=nominal_spacing,
         max_distance=float(distances.max()) if distances.size else float('nan'),

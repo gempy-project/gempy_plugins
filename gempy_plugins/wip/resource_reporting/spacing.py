@@ -161,6 +161,11 @@ def local_spacing(block_model: 'BlockModel', hole_xyz: np.ndarray, *, n_holes: i
     ``block_model.volume_fraction`` is populated, cells with no modelled material get
     NaN (C6 convention); otherwise every cell gets a value. ``n_holes`` is required and
     must not exceed the number of holes.
+
+    This is a cell-to-hole distance, not a hole-to-hole spacing, so it is not on the
+    same scale as ``nominal_spacing``: on a square hole grid of spacing ``s`` with
+    ``n_holes=4`` it is about ``0.7 s`` to ``0.75 s``, never ``s``. Rules that compare
+    it with a spacing must account for that.
     """
     from scipy.spatial import cKDTree
 
