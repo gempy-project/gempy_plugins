@@ -51,7 +51,7 @@ def test_example_follows_gallery_convention():
 def test_example_wording():
     lowered = _source().lower()
     # The forbidden labels are assembled from parts so this file never contains them.
-    for phrase in ('compli' + 'ant', 'perc ' + 'classification', 'compliance ' + 'with'):
+    for phrase in ('compli' + 'ant', 'perc ' + 'classification', 'com' + 'pliance with'):
         assert phrase not in lowered, phrase
     assert 'not a compliance tool' in lowered
     assert 'no co-kriging' in lowered
