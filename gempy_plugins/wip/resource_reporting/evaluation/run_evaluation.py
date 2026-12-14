@@ -108,9 +108,15 @@ def render_results_markdown(result: pipeline.EvaluationResult, *, command: str) 
         '`numpy.random.SeedSequence`; the estimator basis seed is the truth seed plus '
         f"{config['estimator']['basis_seed_offset']}.")
     packages = software.get('packages', {})
-    add('- Software: ' + ', '.join(f"{k} {v}" for k, v in sorted(packages.items()))
-        + f"; Python {software.get('python', 'n/a')} ({software.get('implementation', 'n/a')}) on "
-          f"{software.get('platform', 'n/a')}.")
+    add(f"- Python {software.get('python', 'n/a')} ({software.get('implementation', 'n/a')}) on "
+        f"{software.get('platform', 'n/a')}. Code actually imported (module `__version__`, git commit of its "
+        'source tree, `+dirty` when it has uncommitted changes) and the installed package metadata, which can '
+        'differ with editable installs:')
+    add('')
+    imported = vol.get('imported', {})
+    add(_table(['package', 'imported __version__', 'git commit', 'installed metadata'],
+               [[name, (imported.get(name) or {}).get('version') or 'n/a', (imported.get(name) or {}).get('git') or 'n/a',
+                 packages.get(name) or 'n/a'] for name in sorted(set(packages) | set(imported))]))
     add('')
     rows = []
     for design in designs:
@@ -281,8 +287,13 @@ def render_results_markdown(result: pipeline.EvaluationResult, *, command: str) 
     # -- M4 ---------------------------------------------------------------------------------------
     add('## M4: clause 6.7 extrapolated share against analytical cases')
     add('')
+    m4 = config['m4']
     add('`assess_extrapolation` on 1 m slabs (one cell high) with the mask covering the whole slab; the expected '
-        'value is the closed-form area share, so differences come from the cell-centre discretisation only.')
+        'value is the closed-form area share, so differences come from the cell-centre discretisation only. '
+        f"Factors and nominal spacings ({m4['label']}): single hole, factor {m4['single_hole_factor']:g} x "
+        f"{m4['single_hole_spacing_m']:g} m; anisotropic case, factor {m4['anisotropic_factor']:g} x "
+        f"{m4['anisotropic_spacing_m']:g} m with x lags scaled by {m4['anisotropy_x_scale']:g}; the hull case "
+        'uses no spacing.')
     add('')
     add(result.m4.to_markdown())
     add('')
@@ -340,7 +351,7 @@ def render_results_markdown(result: pipeline.EvaluationResult, *, command: str) 
     # -- M7 ---------------------------------------------------------------------------------------
     add('## M7: grade-tonnage curves against the true curve')
     add('')
-    add(f"Cut-offs {config['m7']['cutoffs']} ({t['grade_unit']}; grade >= cut-off), on cells inside both domains "
+    add(f"Cut-offs {config['m7']['cutoffs']} ({t['grade_unit']}; grade >= cut-off; {config['m7']['label']}), on cells inside both domains "
         'weighted by true tonnes, so only grade estimation differs. Mean |relative error| over cut-offs, '
         f"mean (sd) over replicates; band = share of cut-offs whose true value lies in the {config['m7']['band']:g} "
         'band of the simulated curves (tonnes/grade/metal).')
@@ -401,13 +412,21 @@ def render_results_markdown(result: pipeline.EvaluationResult, *, command: str) 
     for line in _CAVEATS:
         add(f"- {line}")
     add('')
+    add('## Configuration (verbatim)')
+    add('')
+    add('```json')
+    add(json.dumps(config, indent=2))
+    add('```')
     return '\n'.join(out) + '\n'
 
 
 _CAVEATS = (
     'The truth comes from the same finite-feature simulator family as the estimator (Gaussian covariance, '
-    'zero nugget); the estimator uses another basis seed and basis size and noisy assays, but the study '
-    'is still optimistic compared with real grades (nugget, non-Gaussian continuity, non-stationarity).',
+    'zero nugget). Each truth is one draw of a finite-feature field (its own basis seed and n_frequencies), '
+    'so its realised covariance differs from the nominal Gaussian model that the "true variogram" arms use; '
+    'the estimator uses another basis seed and basis size and noisy assays. The matched-basis control '
+    'shows how much of the under-coverage comes from that mismatch. Real grades add a nugget, non-Gaussian '
+    'continuity and non-stationarity, which this study does not have.',
     'The estimator works on Euclidean cell centres, the metric of the truth; geological-coordinate embeddings '
     'are not evaluated here.',
     'One geometry family (dipping layers with a gentle fold), no faults, vertical holes only; the 2a design '
@@ -415,6 +434,8 @@ _CAVEATS = (
     'Samples are point values at cell centres (sample length = cell height); panels average cell-centre '
     'realizations, so panel support is exact but the cell support is point support.',
     'At a/4 the hole spacing equals the cell size, so every column is drilled.',
+    'Logged contacts are exact cell-face crossings of the truth, so at a/4 (every column drilled) the '
+    're-interpolated domain equals the true one and M5 and M6 are trivially perfect there.',
     'Panel intervals carry only the uncertainty in the realizations: the fixed-domain arms ignore geological '
     'uncertainty and every arm except the fitted one ignores variogram uncertainty.',
     'The geological ensemble only tilts orientations with the logged contacts fixed; it does not represent '
@@ -459,6 +480,7 @@ def _observations(result: pipeline.EvaluationResult) -> List[str]:
     top = max(float(v) for v in config['levels'])
     for arm, what in (('true_domain/true_variogram_dense_basis', 'denser estimator basis'),
                       ('true_domain/true_variogram_oracle_transform', 'oracle transform'),
+                      ('true_domain/matched_basis_control', 'matched-basis control (truth basis)'),
                       ('true_domain/fitted_variogram', 'fitted variogram')):
         parts = []
         for design in config['designs']:

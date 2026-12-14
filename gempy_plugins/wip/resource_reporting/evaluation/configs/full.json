@@ -225,7 +225,8 @@
       2.0,
       3.0
     ],
-    "band": 0.9
+    "band": 0.9,
+    "label": "CP-defined for this synthetic example"
   },
   "m4": {
     "slab_size_m": 200.0,
@@ -236,7 +237,8 @@
     "grid_margin_m": 20.0,
     "anisotropy_x_scale": 0.5,
     "anisotropic_spacing_m": 30.0,
-    "anisotropic_factor": 1.0
+    "anisotropic_factor": 1.0,
+    "label": "CP-defined for this synthetic example"
   },
   "sanity_gate": {
     "arm": "true_domain/true_variogram",

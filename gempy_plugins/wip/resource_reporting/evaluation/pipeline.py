@@ -21,11 +21,14 @@ One replicate (a truth seed and a drilling design)
    configured coefficient of variation), sample length equal to the cell height.
 3. **Geology re-interpolated from drillholes only.** A new GemPy model with the same
    extent, resolution and stratigraphic order is built from the logged contacts alone:
-   every contact point of each surface becomes a surface point, and each surface gets
-   one orientation at the centroid of its contacts, from a least-squares plane through
-   them (minimum-norm solution, so with holes on one line the dip across that line is
-   0). Nothing else is taken from the truth model. The geometry used has no fault, so
-   no fault is re-interpolated.
+   every contact point of each surface becomes a surface point, and every contact also
+   carries an orientation, the normal of the least-squares plane through its
+   ``orientation_neighbours`` nearest contacts of the same surface (in plan). A
+   neighbourhood that does not span a plane (holes on one line) takes the surface-wide
+   least-squares plane instead (minimum-norm solution, so the dip across the line is 0);
+   a surface with fewer than three contacts gets one surface-wide orientation at their
+   centroid. Nothing else is taken from the truth model (only its stratigraphic order,
+   extent and grid). The geometry used has no fault, so no fault is re-interpolated.
 4. **Geological ensemble.** ``run_perturbed_ensemble`` on the re-interpolated model:
    every orientation is tilted by a random angle (configured standard deviation)
    while every logged contact is held fixed (``fixed_surface_points``,
@@ -44,11 +47,13 @@ One replicate (a truth seed and a drilling design)
    normal scores (grid search, Cressie weights, sill 1); fewer than three lag bins with
    enough pairs is a recorded fit failure and that arm is skipped for the replicate.
 
-Metrics (E2): M1 panel coverage at the configured levels for seven arms (``ARMS``): on
+Metrics (E2): M1 panel coverage at the configured levels for eight arms (``ARMS``): on
 the true domain with the true variogram, the same with a denser estimator basis
 (``n_frequencies_dense``), the same with the truth's own lognormal law instead of the
-normal scores of the samples (an oracle that isolates the transform), and with the
-fitted variogram; on the re-interpolated domain, grade on cells inside both domains;
+normal scores of the samples (an oracle that isolates the transform), a matched-basis
+control (the truth's own basis seed and ``n_frequencies``, so the estimator's
+finite-feature covariance equals the truth's realised one; a circular control, not an
+evaluation of the estimator), and with the fitted variogram; on the re-interpolated domain, grade on cells inside both domains;
 and panel content (m3 x grade) with the re-interpolated domain fixed and with the
 domain varying over the geological ensemble; M2 Spearman rank of each indicator against the absolute error of
 the kriged estimate; M3 error by category for each example criteria set
@@ -90,7 +95,8 @@ CONFIG_DIR = Path(__file__).parent / 'configs'
 
 #: M1 arms, in reporting order.
 ARMS = ('true_domain/true_variogram', 'true_domain/true_variogram_dense_basis',
-        'true_domain/true_variogram_oracle_transform', 'true_domain/fitted_variogram', 'reinterpolated/true_variogram',
+        'true_domain/true_variogram_oracle_transform', 'true_domain/matched_basis_control',
+        'true_domain/fitted_variogram', 'reinterpolated/true_variogram',
         'content/fixed_geology', 'content/geological_ensemble')
 ARM_TEXT = {
     'true_domain/true_variogram': 'Truth domain, true variogram: panel grade (grade uncertainty only)',
@@ -99,6 +105,9 @@ ARM_TEXT = {
     'true_domain/true_variogram_oracle_transform': 'Truth domain, true variogram, oracle transform (the known '
                                                    'lognormal law instead of the normal scores of the samples): '
                                                    'panel grade',
+    'true_domain/matched_basis_control': 'Control, truth domain: the truth\'s own basis seed and n_frequencies '
+                                         '(the estimator covariance equals the truth\'s realised finite-feature '
+                                         'covariance; circular, not an evaluation of the estimator): panel grade',
     'true_domain/fitted_variogram': 'Truth domain, fitted variogram: panel grade',
     'reinterpolated/true_variogram': 'Re-interpolated domain, true variogram: panel grade on cells inside both '
                                      'the estimated and the true domain',
@@ -141,6 +150,10 @@ def load_config(name_or_path: str) -> dict:
         if criteria.get('label') not in ('CP-defined for this synthetic example',
                                          'an industry convention, used for illustration only'):
             raise ValueError(f"criteria set {criteria.get('name')!r} needs one of the two threshold labels")
+    labels = ('CP-defined for this synthetic example', 'an industry convention, used for illustration only')
+    for key in ('m4', 'm7'):
+        if config[key].get('label') not in labels:
+            raise ValueError(f"{key} thresholds need one of the two threshold labels in '{key}.label'")
     if len(set(config['truth_seeds'])) != len(config['truth_seeds']):
         raise ValueError("truth_seeds must be distinct")
     return config
@@ -564,6 +577,9 @@ def _replicate_body(config: dict, design: dict, design_index: int, truth_seed: i
     variants['true_domain/true_variogram_oracle_transform'] = (
         ls_true, 1., math.log1p(cv ** 2) / float(config['truth']['log_std']) ** 2, dict(sim_kwargs, transform=oracle))
     scores_by_arm = {'true_domain/true_variogram_oracle_transform': oracle.forward(grade)}
+    variants['true_domain/matched_basis_control'] = (
+        ls_true, 1., noise_ns, dict(sim_kwargs, n_frequencies=int(truth.covariance['n_frequencies']),
+                                    basis_seed=int(truth.covariance['basis_seed'])))
     if fit['status'] == 'ok':
         variants['true_domain/fitted_variogram'] = (fit['length_scale'], 1. - fit['nugget'],
                                                     max(fit['nugget'], noise_ns), sim_kwargs)
@@ -932,6 +948,7 @@ def run_evaluation(config: dict, *, workers: int, progress=None) -> EvaluationRe
     record = RunRecord('resource_reporting synthetic evaluation')
     versions = record.software_versions(list(_PACKAGES)).payload
     volatile = dict(wall_seconds=time.perf_counter() - started, workers=int(workers), versions=jsonable(versions),
+                    imported=imported_versions(),
                     replicate_seconds=dict(total=float(sum(r['seconds'] for r in replicates)),
                                            max=float(max((r['seconds'] for r in replicates), default=0.))),
                     design_seconds={design['name']: _mean_sd([r['seconds'] for r in replicates
@@ -939,6 +956,37 @@ def run_evaluation(config: dict, *, workers: int, progress=None) -> EvaluationRe
                                     for index, design in enumerate(config['designs'])})
     return EvaluationResult(config=config, replicates=replicates, references=references, aggregates=aggregates,
                             reports=reports, m4=m4, volatile=volatile)
+
+
+def imported_versions() -> Dict[str, dict]:
+    """``__version__``, source directory and git commit of the modules actually imported.
+
+    ``RunRecord.software_versions`` reads installed package metadata, which can differ from
+    the code in use with editable installs, so the evaluation records both.
+    """
+    import importlib
+    import subprocess
+
+    out = {}
+    for name in _PACKAGES:
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            out[name] = dict(version=None, path=None, git=None)
+            continue
+        path = Path(getattr(module, '__file__', '') or '').resolve().parent
+        git = None
+        try:
+            sha = subprocess.run(['git', '-C', str(path), 'rev-parse', '--short', 'HEAD'], capture_output=True,
+                                 text=True, timeout=10)
+            if sha.returncode == 0:
+                dirty = subprocess.run(['git', '-C', str(path), 'status', '--porcelain', '--untracked-files=no', '.'],
+                                       capture_output=True, text=True, timeout=10)
+                git = sha.stdout.strip() + ('+dirty' if dirty.stdout.strip() else '')
+        except (OSError, subprocess.SubprocessError):
+            pass
+        out[name] = dict(version=str(getattr(module, '__version__', None)), path=str(path), git=git)
+    return out
 
 
 def _mean_sd(values) -> dict:
