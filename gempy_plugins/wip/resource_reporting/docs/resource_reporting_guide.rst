@@ -8,8 +8,8 @@ Resource reporting with GemPy (work in progress)
    deprecation.
 
 This guide explains how GemPy and ``gempy_plugins`` record evidence for a
-Mineral Resource estimate. The evidence is organised for a disclosure under the
-PERC Reporting Standard 2021. It covers what the software produces and which
+Mineral Resource estimate. The evidence is organised for a disclosure oriented to
+the PERC Reporting Standard 2021. It covers what the software produces and which
 function produces it. It also lists what the software leaves to the Competent
 Person (CP), and the conventions and limitations to keep in mind.
 
@@ -153,7 +153,11 @@ object with ``to_evidence()``. Add it to a ``RunRecord`` as you go.
    the in-house engine (``ConditionalGaussianField``: weights, block moments, kriging
    efficiency and slope of regression). For intervals, fit a
    ``NormalScoreTransform``, simulate, and wrap the draws as
-   ``PropertyRealizations``. Several variables go in a
+   ``PropertyRealizations``. Simulate normal scores on the known-mean path (mean 0,
+   ``unknown_mean_variance=None``): an unknown mean inflates the latent variance
+   and piles values into the tails of the back-transform. Never back-transform the
+   normal-score posterior mean as the estimate; estimate the grade directly (the
+   unknown-mean engine gives the slope of regression). Several variables go in a
    ``multivariate.PropertyFieldSet``. Ratios and moduli are derived from additive
    components, never estimated directly.
 #. **Checks.** Run ``validation.swath``, ``validation.global_mean_check`` against
@@ -233,16 +237,16 @@ conversion. None is a recommendation.
     shell = rr.rpeee.compute_pit_shell(bm, value, slopes=params.slope_deg)
     cutoff = rr.apply_cutoff(bm, rr.CutoffRule('cu', '>=', 0.3, unit='%',      # CP-defined for this synthetic example
                                                basis='CP-defined for this synthetic example'))
-    rpeee = rr.combine(cutoff, shell)                             # the shell alone also holds waste
-    record.extend(rpeee)                                          # T1-4.3
+    extraction = rr.combine(cutoff, shell)                        # the shell alone also holds waste
+    record.extend(extraction)                                     # T1-4.3
 
-    inferred = (classification.category == rr.Category.INFERRED.code) & rpeee.mask
+    inferred = (classification.category == rr.Category.INFERRED.code) & extraction.mask
     extrapolation = rr.assess_extrapolation(bm, samples.xyz, inferred, basis='distance',
                                             nominal_spacing=spacing,
                                             factor=1.0)           # CP-defined for this synthetic example
     record.extend(extrapolation)                                  # C6.7, T1-4.2(ii)
 
-    statement = rr.build_statement(bm, classification, rpeee, {'cu': '%'}, by=('category',),
+    statement = rr.build_statement(bm, classification, extraction, {'cu': '%'}, by=('category',),
                                    reference_point='in situ', density_basis='dry')
     record.extend(statement)                                      # T1-4.5(v), T1-4.5(vi), T1-4.5(vii)
     table = format_statement(statement, sf=2)                     # CP-defined for this synthetic example
@@ -254,7 +258,8 @@ conversion. None is a recommendation.
     index = evidence_index(record)                                # Table 1 ID -> evidence items
 
 The sketch has no ``below_topography`` step because the synthetic model has no
-topography. ``below_topography`` needs a block model built from a model with
+topography. It also leaves out validation and the minimum-contiguous-volume step;
+the metallic example shows both. ``below_topography`` needs a block model built from a model with
 topography; otherwise use ``mask_from_surface(..., keep='below', ...)``.
 
 Two worked examples go through the whole workflow on synthetic data:
@@ -265,7 +270,8 @@ Two worked examples go through the whole workflow on synthetic data:
   products defined by quality specifications on several variables.
 
 ``evaluation/RESULTS.md`` reports how the workflow performs against synthetic
-truths. Read it before relying on any interval or indicator.
+truths, generated from an actual run (see `Limitations and caveats`_ for its main
+findings). Read it before relying on any interval or indicator.
 All three paths are relative to ``gempy_plugins/wip/resource_reporting/``.
 
 Table 1 items and clauses
@@ -360,7 +366,8 @@ clauses 6.1 to 6.4.
      - evidence
    * - ``T1-4.5(vi)``
      - Change versus the previous estimate
-     - ``ResourceStatement.diff``; reasons for the change are for the CP
+     - ``ResourceStatement.diff``; without it the statement records that none was
+       compared. Reasons for the change are for the CP
      - evidence, CP to complete
    * - ``T1-4.5(vii)``
      - Point at which tonnes are reported
@@ -422,6 +429,10 @@ Notes on the table:
   duplicated.
 * ``evidence_index(record)`` returns every ID above with the evidence recorded
   for it, so missing items are easy to spot. Matching is on the exact ID.
+* Appendix 4 items (industrial minerals) are not in ``TABLE1_ITEMS`` yet. IDs such
+  as ``T1-A4.1(iv)`` are valid; record CP notes under them with ``RunRecord.add``
+  and list them with ``RunRecord.by_item``, as the industrial-mineral example does.
+  ``evidence_index`` does not show them.
 
 Out of scope
 ------------
@@ -513,6 +524,19 @@ Estimation and uncertainty
   * The in-house engine approximates the covariance with a finite set of features.
     The size of the set (``n_features``) is recorded. Results approach exact
     kriging as the set grows but are not identical to it.
+  * When the observations of a component approach ``n_frequencies`` and the noise
+    is small, the data pin down much of that finite basis and conditional variances
+    become too small. Each component's conditioning diagnostics record
+    ``observations_per_frequency`` and ``effective_observations_per_frequency``
+    (the effective count shrinks as noise grows), and a ``FiniteBasisWarning`` (a
+    ``UserWarning``) is issued when the effective ratio exceeds
+    ``basis_warning_ratio`` (default 0.2; ``None`` switches it off). That value is a
+    numerical-health rule of thumb, not a resource threshold: milder under-coverage
+    occurs below it. Increase ``n_frequencies`` when it fires.
+  * Simulate normal scores on the known-mean path (mean 0,
+    ``unknown_mean_variance=None``). The library does not check this. A component
+    without observations under an unknown mean returns the prior mean with the
+    variance inflated by ``unknown_mean_variance``.
   * Variogram uncertainty is not propagated. Panel intervals and realizations use
     one fixed variogram and fixed domains, so they reflect only the spread of the
     realizations and are likely too narrow. See ``evaluation/RESULTS.md`` for the
@@ -534,7 +558,9 @@ Estimation and uncertainty
 Geometry and tonnage
   * On a regular grid, ``supersample=1`` gives stair-step 0/1 domain indicators.
     Thin units and contacts therefore carry a volume error that shrinks with
-    supersampling or a finer grid. Cross-check volumes against a tetrahedral mesh
+    supersampling or a finer grid. With ``supersample > 1`` a cell centre lying on a
+    surface keeps its ``lith_block`` unit; the count is in
+    ``metadata['centres_on_surface_from_lith_block']``. Cross-check volumes against a tetrahedral mesh
     (``volume_mesh``) where it matters.
   * Geological ensembles perturb the inputs the CP chooses
     (``surface_point_jitter`` or a custom function). They cover only that
@@ -546,6 +572,9 @@ Indicators and classification
     scale as ``nominal_spacing``.
   * ``n_holes`` is NaN on the in-house engine path, which knows no hole ids. Use a
     ``run_kriging`` estimate or ``dist_nth_hole`` for rules on hole counts.
+  * On the in-house engine path ``n_samples`` counts every observation of the
+    cell's geological component, not a neighbourhood. It is constant over a domain
+    of one component and carries no local information there.
   * When several inputs supply the same indicator, the engine wins for the whole
     key. If the engine covers only part of the estimate's cells, a
     ``UserWarning`` reports the cells dropped. Give consistent inputs (one engine
@@ -580,6 +609,20 @@ Evaluation
     this; see ``evaluation/RESULTS.md``.
   * Intervals reflect the realizations only: fixed variogram, fixed domains and
     the chosen transform.
+  * Panel intervals under-cover at their nominal levels in that study. In the run
+    recorded when this guide was written, 90 % intervals of the headline arm (true
+    domain, true variogram) covered about 0.79 to 0.86 of the panels depending on
+    the drilling design; see ``evaluation/RESULTS.md`` for the current run. Two
+    causes dominate. With sparse drilling the normal-score transform is estimated
+    from few samples (the oracle-transform arm gains most there). With dense
+    drilling the observations approach ``n_frequencies`` and the finite basis
+    takes over (the denser-basis and matched-basis arms gain most there). A
+    control with the truth's own basis and law comes within about 0.01 of nominal
+    at the 90 % level, so the gap is in these two inputs, not in the interval
+    computation.
+  * The geological ensemble only tilts orientations with the contacts fixed. Its
+    domain probabilities are under-dispersed, and panel content intervals stay
+    mostly below nominal coverage even with it.
 
 Citing software versions
 ------------------------
@@ -590,6 +633,15 @@ and gstools, plus the Python version and platform. It records them under
 ``T1-4.2(iv)`` with kind ``software``. Pass ``packages=[...]`` to record a different
 list. A package that is not installed is recorded with version ``None``. Versions
 are read from package metadata, so nothing is imported.
+
+Installed metadata can lag the code in use with editable (development) installs.
+For every listed package whose module is already imported, the item therefore also
+records the module's ``__version__`` and source folder in ``payload['imported']``
+(nothing new is imported), and ``payload['version_mismatch']`` names the packages
+whose imported version differs from the metadata (ignoring local ``+...`` labels);
+the item summary repeats them. Cite the imported version when they differ. Note that
+``gempy_plugins.__version__`` currently repeats gempy's version, so check its
+source folder (or the plugin's own ``_version.py``) for the plugin itself.
 
 Each record also carries ``metadata['created_utc']`` (ISO 8601) and
 ``metadata['run_id']``, a random identifier set when the record is created.
