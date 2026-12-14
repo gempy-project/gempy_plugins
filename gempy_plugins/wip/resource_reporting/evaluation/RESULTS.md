@@ -7,18 +7,27 @@ Command: `python -m gempy_plugins.wip.resource_reporting.evaluation.run_evaluati
 ## Run
 
 - Configuration: `full`. Full configuration: four regular drilling designs at 2a, a, a/2 and a/4 (a = variogram range) and one clustered design, every design drilled on the same truth seeds (paired). Every number below is an evaluation design choice for this synthetic study, not a recommended value; the classification thresholds are labelled inside each criteria set.
-- Generated (UTC): 2026-12-14T13:16:48+00:00; wall time 291.2 s with 24 worker process(es); replicate time 5591.1 s in total, 146.4 s at most.
+- Generated (UTC): 2026-12-14T13:29:14+00:00; wall time 298.7 s with 24 worker process(es); replicate time 5410.1 s in total, 149.3 s at most.
 - Replicates: 150 of 150 (design x truth seed) completed; 0 failed (listed under Failures).
 - Truth seeds (30): 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030. Drilling, geology-ensemble and simulation seeds are derived from (truth seed, design, tag) with `numpy.random.SeedSequence`; the estimator basis seed is the truth seed plus 7919.
-- Software: gempy 2026.0.4.dev14+gd53032ea8.d20260711, gempy_engine 2026.0.4.dev21+gc2ee66be6, gempy_plugins 2023.2.1.dev9+gb9ed47b2b.d20260616, numpy 2.4.4, scipy 1.17.1, torch 2.11.0; Python 3.13.9 (cpython) on Linux-7.2.11-arch1-1-x86_64-with-glibc2.44.
+- Python 3.13.9 (cpython) on Linux-7.2.11-arch1-1-x86_64-with-glibc2.44. Code actually imported (module `__version__`, git commit of its source tree, `+dirty` when it has uncommitted changes) and the installed package metadata, which can differ with editable installs:
+
+| package | imported __version__ | git commit | installed metadata |
+|---|---|---|---|
+| gempy | 2026.2.0a5.dev0+g0a33c4cf3.d20261127 | 1807c972 | 2026.0.4.dev14+gd53032ea8.d20260711 |
+| gempy_engine | 2026.0.4.dev21+gc2ee66be6 | b9e55112 | 2026.0.4.dev21+gc2ee66be6 |
+| gempy_plugins | 2026.2.0a5.dev0+g0a33c4cf3.d20261127 | 8947ea1 | 2023.2.1.dev9+gb9ed47b2b.d20260616 |
+| numpy | 2.4.4 | n/a | 2.4.4 |
+| scipy | 1.17.1 | n/a | 1.17.1 |
+| torch | 2.11.0+cu130 | n/a | 2.11.0 |
 
 | design | pattern | spacing | seeds | completed | failed | holes in unit, mean (sd) | samples in unit, mean (sd) | seconds per replicate |
 |---|---|---|---|---|---|---|---|---|
-| 2a | regular | 40 m | 30 | 30 | 0 | 2.0 (0.0) | 12.1 (1.4) | 6.9 (0.9) |
-| a | regular | 20 m | 30 | 30 | 0 | 10.0 (0.0) | 60.2 (7.1) | 8.8 (1.1) |
-| a/2 | regular | 10 m | 30 | 30 | 0 | 40.0 (0.0) | 240.8 (27.0) | 24.6 (1.7) |
-| a/4 | regular | 5 m | 30 | 30 | 0 | 160.0 (0.0) | 962.1 (106.7) | 131.3 (18.4) |
-| clustered | clustered | 24 holes in 4 clusters of radius 8 m | 30 | 30 | 0 | 24.0 (0.0) | 145.0 (16.1) | 14.7 (1.3) |
+| 2a | regular | 40 m | 30 | 30 | 0 | 2.0 (0.0) | 12.1 (1.4) | 6.9 (1.4) |
+| a | regular | 20 m | 30 | 30 | 0 | 10.0 (0.0) | 60.2 (7.1) | 8.7 (1.4) |
+| a/2 | regular | 10 m | 30 | 30 | 0 | 40.0 (0.0) | 240.8 (27.0) | 20.8 (3.1) |
+| a/4 | regular | 5 m | 30 | 30 | 0 | 160.0 (0.0) | 962.1 (106.7) | 131.3 (15.0) |
+| clustered | clustered | 24 holes in 4 clusters of radius 8 m | 30 | 30 | 0 | 24.0 (0.0) | 145.0 (16.1) | 12.7 (2.2) |
 
 ## Settings
 
@@ -71,6 +80,16 @@ Coverage is the share of panels whose true value lies inside the central interva
 | a/2 | 30 | 0.457 [0.432, 0.483] | 0.083 (0.004) | 0.744 [0.717, 0.770] | 0.158 (0.008) | 0.844 [0.821, 0.866] | 0.203 (0.012) |
 | a/4 | 30 | 0.413 [0.396, 0.431] | 0.022 (0.000) | 0.694 [0.677, 0.711] | 0.041 (0.001) | 0.804 [0.787, 0.820] | 0.052 (0.001) |
 | clustered | 30 | 0.483 [0.460, 0.506] | 0.250 (0.019) | 0.782 [0.762, 0.802] | 0.493 (0.046) | 0.886 [0.873, 0.899] | 0.654 (0.058) |
+
+### Control, truth domain: the truth's own basis seed and n_frequencies (the estimator covariance equals the truth's realised finite-feature covariance; circular, not an evaluation of the estimator): panel grade
+
+| design | replicates | 0.5: mean [CI] | 0.5: median rel. half-width | 0.8: mean [CI] | 0.8: median rel. half-width | 0.9: mean [CI] | 0.9: median rel. half-width |
+|---|---|---|---|---|---|---|---|
+| 2a | 30 | 0.423 [0.370, 0.477] | 0.302 (0.112) | 0.682 [0.624, 0.740] | 0.588 (0.198) | 0.794 [0.741, 0.847] | 0.783 (0.258) |
+| a | 30 | 0.463 [0.432, 0.495] | 0.232 (0.035) | 0.760 [0.728, 0.792] | 0.463 (0.079) | 0.858 [0.831, 0.885] | 0.609 (0.114) |
+| a/2 | 30 | 0.486 [0.465, 0.506] | 0.077 (0.009) | 0.779 [0.760, 0.797] | 0.147 (0.018) | 0.876 [0.860, 0.892] | 0.189 (0.024) |
+| a/4 | 30 | 0.453 [0.436, 0.471] | 0.021 (0.001) | 0.758 [0.742, 0.774] | 0.041 (0.002) | 0.855 [0.842, 0.869] | 0.052 (0.002) |
+| clustered | 30 | 0.450 [0.420, 0.481] | 0.231 (0.051) | 0.737 [0.704, 0.769] | 0.469 (0.118) | 0.843 [0.819, 0.868] | 0.624 (0.165) |
 
 ### Truth domain, fitted variogram: panel grade
 
@@ -194,7 +213,7 @@ Rules: measured: `x_panel_rel_halfwidth_small <= 0.15`; indicated: `x_panel_rel_
 
 ## M4: clause 6.7 extrapolated share against analytical cases
 
-`assess_extrapolation` on 1 m slabs (one cell high) with the mask covering the whole slab; the expected value is the closed-form area share, so differences come from the cell-centre discretisation only.
+`assess_extrapolation` on 1 m slabs (one cell high) with the mask covering the whole slab; the expected value is the closed-form area share, so differences come from the cell-centre discretisation only. Factors and nominal spacings (CP-defined for this synthetic example): single hole, factor 1 x 40 m; anisotropic case, factor 1 x 30 m with x lags scaled by 0.5; the hull case uses no spacing.
 
 | case | basis | expected proportion | computed proportion | difference | note |
 |---|---|---|---|---|---|
@@ -255,7 +274,7 @@ Supersampled volumes were refused in 1 replicates (2a: 0, a: 0, a/2: 1, a/4: 0, 
 
 ## M7: grade-tonnage curves against the true curve
 
-Cut-offs [0.5, 1.0, 1.5, 2.0, 3.0] (%; grade >= cut-off), on cells inside both domains weighted by true tonnes, so only grade estimation differs. Mean |relative error| over cut-offs, mean (sd) over replicates; band = share of cut-offs whose true value lies in the 0.9 band of the simulated curves (tonnes/grade/metal).
+Cut-offs [0.5, 1.0, 1.5, 2.0, 3.0] (%; grade >= cut-off; CP-defined for this synthetic example), on cells inside both domains weighted by true tonnes, so only grade estimation differs. Mean |relative error| over cut-offs, mean (sd) over replicates; band = share of cut-offs whose true value lies in the 0.9 band of the simulated curves (tonnes/grade/metal).
 
 | design | curve | tonnes | grade | metal | mean signed tonnes rel. error by cut-off | band |
 |---|---|---|---|---|---|---|
@@ -282,6 +301,7 @@ Cut-offs [0.5, 1.0, 1.5, 2.0, 3.0] (%; grade >= cut-off), on cells inside both d
 - `true_domain/true_variogram`: under-coverage (between-replicate CI below the expected coverage) at 2a @ 0.5 (0.424), 2a @ 0.8 (0.683), 2a @ 0.9 (0.793), a @ 0.5 (0.464), a @ 0.8 (0.755), a @ 0.9 (0.857), a/2 @ 0.5 (0.446), a/2 @ 0.8 (0.729), a/2 @ 0.9 (0.835), a/4 @ 0.5 (0.401), a/4 @ 0.8 (0.682), a/4 @ 0.9 (0.786), clustered @ 0.5 (0.448), clustered @ 0.8 (0.732), clustered @ 0.9 (0.835).
 - `true_domain/true_variogram_dense_basis`: under-coverage (between-replicate CI below the expected coverage) at 2a @ 0.5 (0.426), 2a @ 0.8 (0.686), 2a @ 0.9 (0.786), a @ 0.5 (0.464), a @ 0.8 (0.757), a @ 0.9 (0.860), a/2 @ 0.9 (0.871), a/4 @ 0.5 (0.453), a/4 @ 0.8 (0.742), a/4 @ 0.9 (0.848), clustered @ 0.5 (0.458), clustered @ 0.8 (0.746), clustered @ 0.9 (0.845).
 - `true_domain/true_variogram_oracle_transform`: under-coverage (between-replicate CI below the expected coverage) at a/2 @ 0.5 (0.457), a/2 @ 0.8 (0.744), a/2 @ 0.9 (0.844), a/4 @ 0.5 (0.413), a/4 @ 0.8 (0.694), a/4 @ 0.9 (0.804).
+- `true_domain/matched_basis_control`: under-coverage (between-replicate CI below the expected coverage) at 2a @ 0.5 (0.423), 2a @ 0.8 (0.682), 2a @ 0.9 (0.794), a @ 0.8 (0.760), a @ 0.9 (0.858), a/4 @ 0.5 (0.453), a/4 @ 0.8 (0.758), a/4 @ 0.9 (0.855), clustered @ 0.5 (0.450), clustered @ 0.8 (0.737), clustered @ 0.9 (0.843).
 - `true_domain/fitted_variogram`: under-coverage (between-replicate CI below the expected coverage) at a @ 0.5 (0.449), a @ 0.8 (0.735), a @ 0.9 (0.841), a/4 @ 0.5 (0.449), a/4 @ 0.8 (0.723), a/4 @ 0.9 (0.826), clustered @ 0.5 (0.436), clustered @ 0.8 (0.705), clustered @ 0.9 (0.806).
 - `reinterpolated/true_variogram`: under-coverage (between-replicate CI below the expected coverage) at 2a @ 0.5 (0.425), 2a @ 0.8 (0.685), 2a @ 0.9 (0.793), a @ 0.5 (0.462), a @ 0.8 (0.755), a @ 0.9 (0.856), a/2 @ 0.5 (0.452), a/2 @ 0.8 (0.737), a/2 @ 0.9 (0.840), a/4 @ 0.5 (0.401), a/4 @ 0.8 (0.681), a/4 @ 0.9 (0.787), clustered @ 0.5 (0.447), clustered @ 0.8 (0.726), clustered @ 0.9 (0.832).
 - `content/fixed_geology`: under-coverage (between-replicate CI below the expected coverage) at 2a @ 0.8 (0.672), 2a @ 0.9 (0.755), a @ 0.5 (0.442), a @ 0.8 (0.695), a @ 0.9 (0.784), a/2 @ 0.5 (0.399), a/2 @ 0.8 (0.645), a/2 @ 0.9 (0.735), a/4 @ 0.5 (0.401), a/4 @ 0.8 (0.681), a/4 @ 0.9 (0.787), clustered @ 0.5 (0.416), clustered @ 0.8 (0.617), clustered @ 0.9 (0.699).
@@ -289,6 +309,7 @@ Cut-offs [0.5, 1.0, 1.5, 2.0, 3.0] (%; grade >= cut-off), on cells inside both d
 - `content/geological_ensemble`: over-coverage (CI above the expected coverage) at 2a @ 0.5 (0.559).
 - Change of the mean 0.9 coverage with the denser estimator basis (arm `true_domain/true_variogram_dense_basis` minus `true_domain/true_variogram`): 2a -0.007, a +0.003, a/2 +0.036, a/4 +0.062, clustered +0.011.
 - Change of the mean 0.9 coverage with the oracle transform (arm `true_domain/true_variogram_oracle_transform` minus `true_domain/true_variogram`): 2a +0.084, a +0.025, a/2 +0.008, a/4 +0.018, clustered +0.051.
+- Change of the mean 0.9 coverage with the matched-basis control (truth basis) (arm `true_domain/matched_basis_control` minus `true_domain/true_variogram`): 2a +0.001, a +0.001, a/2 +0.041, a/4 +0.070, clustered +0.009.
 - Change of the mean 0.9 coverage with the fitted variogram (arm `true_domain/fitted_variogram` minus `true_domain/true_variogram`): a -0.016, a/2 +0.032, a/4 +0.040, clustered -0.029.
 - Criteria set `distance`: pooled `grade_mae_rel` monotone at 2a, a, a/2, clustered; not monotone at no design; untestable at a/4.
 - Criteria set `panel_precision`: pooled `grade_mae_rel` monotone at 2a, a/2, a/4, clustered; not monotone at no design; untestable at a.
@@ -310,11 +331,12 @@ No `gempy_plugins` warning was raised during the replicates.
 
 ## Caveats
 
-- The truth comes from the same finite-feature simulator family as the estimator (Gaussian covariance, zero nugget); the estimator uses another basis seed and basis size and noisy assays, but the study is still optimistic compared with real grades (nugget, non-Gaussian continuity, non-stationarity).
+- The truth comes from the same finite-feature simulator family as the estimator (Gaussian covariance, zero nugget). Each truth is one draw of a finite-feature field (its own basis seed and n_frequencies), so its realised covariance differs from the nominal Gaussian model that the "true variogram" arms use; the estimator uses another basis seed and basis size and noisy assays. The matched-basis control shows how much of the under-coverage comes from that mismatch. Real grades add a nugget, non-Gaussian continuity and non-stationarity, which this study does not have.
 - The estimator works on Euclidean cell centres, the metric of the truth; geological-coordinate embeddings are not evaluated here.
 - One geometry family (dipping layers with a gentle fold), no faults, vertical holes only; the 2a design has very few holes (the model is 40 m wide in y).
 - Samples are point values at cell centres (sample length = cell height); panels average cell-centre realizations, so panel support is exact but the cell support is point support.
 - At a/4 the hole spacing equals the cell size, so every column is drilled.
+- Logged contacts are exact cell-face crossings of the truth, so at a/4 (every column drilled) the re-interpolated domain equals the true one and M5 and M6 are trivially perfect there.
 - Panel intervals carry only the uncertainty in the realizations: the fixed-domain arms ignore geological uncertainty and every arm except the fitted one ignores variogram uncertainty.
 - The geological ensemble only tilts orientations with the logged contacts fixed; it does not represent other interpretations (missed units, faults), so domain probabilities are conditional on this model.
 - Content arms leave density out (m3 x grade) so that only grade and geology vary.
@@ -322,3 +344,259 @@ No `gempy_plugins` warning was raised during the replicates.
 - Criteria sets are examples labelled as such; their thresholds are not recommendations, and M3 says nothing about whether any classification is appropriate.
 - M4 checks the extrapolation computation against closed forms only; what counts as extrapolated remains the Competent Person's definition.
 
+## Configuration (verbatim)
+
+```json
+{
+  "name": "full",
+  "description": "Full configuration: four regular drilling designs at 2a, a, a/2 and a/4 (a = variogram range) and one clustered design, every design drilled on the same truth seeds (paired). Every number below is an evaluation design choice for this synthetic study, not a recommended value; the classification thresholds are labelled inside each criteria set.",
+  "truth": {
+    "geometry": "dipping",
+    "resolution": [
+      20,
+      8,
+      20
+    ],
+    "range_m": 20.0,
+    "log_mean": 0.0,
+    "log_std": 0.6,
+    "density_mean": 2.7,
+    "density_std": 0.08,
+    "density_correlation": 0.5,
+    "mineralised_unit": "lower",
+    "grade_unit": "%",
+    "density_basis": "dry",
+    "n_frequencies": 512,
+    "geology_variation": {
+      "fold_amplitude": [
+        -6.0,
+        6.0
+      ],
+      "layer_thickness": [
+        24.0,
+        36.0
+      ]
+    }
+  },
+  "truth_seeds": [
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007,
+    1008,
+    1009,
+    1010,
+    1011,
+    1012,
+    1013,
+    1014,
+    1015,
+    1016,
+    1017,
+    1018,
+    1019,
+    1020,
+    1021,
+    1022,
+    1023,
+    1024,
+    1025,
+    1026,
+    1027,
+    1028,
+    1029,
+    1030
+  ],
+  "designs": [
+    {
+      "name": "2a",
+      "pattern": "regular",
+      "spacing_factor": 2.0
+    },
+    {
+      "name": "a",
+      "pattern": "regular",
+      "spacing_factor": 1.0
+    },
+    {
+      "name": "a/2",
+      "pattern": "regular",
+      "spacing_factor": 0.5
+    },
+    {
+      "name": "a/4",
+      "pattern": "regular",
+      "spacing_factor": 0.25
+    },
+    {
+      "name": "clustered",
+      "pattern": "clustered"
+    }
+  ],
+  "drilling": {
+    "sample_length": 5.0,
+    "azimuth": 0.0,
+    "dip": -90.0,
+    "jitter_fraction": 0.1,
+    "assay_noise_cv": 0.1
+  },
+  "clustered": {
+    "n_holes": 24,
+    "n_clusters": 4,
+    "cluster_radius_m": 8.0
+  },
+  "geology": {
+    "orientation_neighbours": 6,
+    "orientation_sigma_deg": 10.0,
+    "n_realizations": 50
+  },
+  "estimator": {
+    "n_frequencies": 1024,
+    "n_frequencies_dense": 4096,
+    "basis_seed_offset": 7919,
+    "n_realizations": 200,
+    "upper_tail_factor": 2.0,
+    "lower_tail": 0.0,
+    "declustering_cell_m": 20.0,
+    "unknown_mean_variance_factor": 100.0,
+    "variogram_fit": {
+      "lag_m": 5.0,
+      "max_lag_m": 40.0,
+      "min_pairs": 30,
+      "range_grid_m": [
+        5.0,
+        80.0,
+        151
+      ],
+      "nugget_grid": [
+        0.0,
+        0.5,
+        51
+      ]
+    }
+  },
+  "panels": {
+    "reblock": [
+      2,
+      2,
+      2
+    ],
+    "reblock_large": [
+      4,
+      4,
+      4
+    ]
+  },
+  "levels": [
+    0.5,
+    0.8,
+    0.9
+  ],
+  "coverage_confidence": 0.95,
+  "indicators": {
+    "nth_hole": 2,
+    "spacing_n_holes": 4,
+    "spacing_plane": "xy"
+  },
+  "criteria_sets": [
+    {
+      "name": "distance",
+      "label": "CP-defined for this synthetic example",
+      "convention_label": null,
+      "rationale": "CP-defined for this synthetic example: distance to the second-nearest hole within half the variogram range (10 m) for Measured, within the range (20 m) for Indicated, and a sample within twice the range (40 m) for Inferred. Chosen only to exercise the evaluation; not a recommendation.",
+      "rules": {
+        "measured": [
+          [
+            "dist_nth_hole",
+            "<=",
+            10.0
+          ]
+        ],
+        "indicated": [
+          [
+            "dist_nth_hole",
+            "<=",
+            20.0
+          ]
+        ],
+        "inferred": [
+          [
+            "dist_nearest",
+            "<=",
+            40.0
+          ]
+        ]
+      },
+      "fallback": "unclassified"
+    },
+    {
+      "name": "panel_precision",
+      "label": "an industry convention, used for illustration only",
+      "convention_label": "relative half-width of 15% at 90% confidence on a small and a large panel (an industry convention, used for illustration only)",
+      "rationale": "An industry convention, used for illustration only: Measured where the 90% interval of the small panel (2x2x2 cells) is within +-15% of its mean, Indicated where the 90% interval of the large panel (4x4x4 cells) is within +-15%, Inferred elsewhere in the estimated domain (fallback). The panel sizes stand in for production periods of this synthetic deposit only.",
+      "rules": {
+        "measured": [
+          [
+            "x_panel_rel_halfwidth_small",
+            "<=",
+            0.15
+          ]
+        ],
+        "indicated": [
+          [
+            "x_panel_rel_halfwidth_large",
+            "<=",
+            0.15
+          ]
+        ]
+      },
+      "fallback": "inferred",
+      "panel_level": 0.9
+    }
+  ],
+  "m5": {
+    "bins": 10,
+    "confidence": 0.95
+  },
+  "m6": {
+    "mesh": true,
+    "mesh_cells": 20000,
+    "supersample": 3
+  },
+  "m7": {
+    "cutoffs": [
+      0.5,
+      1.0,
+      1.5,
+      2.0,
+      3.0
+    ],
+    "band": 0.9,
+    "label": "CP-defined for this synthetic example"
+  },
+  "m4": {
+    "slab_size_m": 200.0,
+    "single_hole_spacing_m": 40.0,
+    "single_hole_factor": 1.0,
+    "grid_spacing_m": 20.0,
+    "grid_holes_per_axis": 5,
+    "grid_margin_m": 20.0,
+    "anisotropy_x_scale": 0.5,
+    "anisotropic_spacing_m": 30.0,
+    "anisotropic_factor": 1.0,
+    "label": "CP-defined for this synthetic example"
+  },
+  "sanity_gate": {
+    "arm": "true_domain/true_variogram",
+    "level": 0.9,
+    "band": [
+      0.8,
+      0.97
+    ],
+    "min_replicates": 20
+  }
+}
+```
