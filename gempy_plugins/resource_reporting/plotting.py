@@ -724,7 +724,10 @@ def plot_rpeee(rpeee: RPEEEResult, block_model: 'BlockModel', *, section, show_s
         panels += [(f"Step '{name}'", _per_cell(block_model, step, f"step {name!r}")) for name, step in rpeee.steps.items()]
     product = None if rpeee.product_id is None else _per_cell(block_model, rpeee.product_id, 'rpeee.product_id')
     n_panels = len(panels) + (product is not None)
-    fig, axes = plt.subplots(1, n_panels, figsize=figsize or (1 + 3.5 * n_panels, 4.5), layout='constrained',
+    # Equal-aspect panels need the compressed layout: constrained layout reserves the suptitle's space
+    # before the aspect adjustment moves the axes, and the suptitle then overlaps the panel titles.
+    layout = 'compressed' if aspect == 'equal' else 'constrained'
+    fig, axes = plt.subplots(1, n_panels, figsize=figsize or (1 + 3.5 * n_panels, 4.5), layout=layout,
                              squeeze=False)
     axes = axes[0]
     material = _material(block_model)
