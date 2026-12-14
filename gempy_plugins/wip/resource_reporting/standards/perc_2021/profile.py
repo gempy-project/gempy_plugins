@@ -126,7 +126,8 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
                      combined: Sequence[Sequence[Union[Category, str]]] = (),
                      subtotals: bool = True, total: bool = True,
                      notes: Sequence[str] = (), qualifier: Optional[str] = None,
-                     whitelist: Optional[Iterable[str]] = None) -> FormattedStatement:
+                     whitelist: Optional[Iterable[str]] = None,
+                     value_label: str = 'grade') -> FormattedStatement:
     """Round a statement for presentation.
 
     Args:
@@ -147,6 +148,9 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
         notes: CP notes appended to the generated notes (checked for wording).
         qualifier: Word placed before Inferred figures (default ``'approximately'``).
         whitelist: Passed to ``check_terms`` (default: its own whitelist).
+        value_label: Word used for the tonnage-weighted variables in the column headers
+            (``'<variable> <value_label>'``) and in the generated note, e.g. ``'quality'``
+            for industrial-mineral qualities. A label only; the values are unchanged.
 
     Raises:
         ValueError: contained content without its tonnes and grades, a combined or
@@ -159,6 +163,9 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
     qualifier = INFERRED_QUALIFIER if qualifier is None else qualifier
     if not isinstance(qualifier, str) or not qualifier.strip():
         raise ValueError("qualifier must be a non-empty string")
+    if not isinstance(value_label, str) or not value_label.strip():
+        raise ValueError("value_label must be a non-empty string")
+    value_label = value_label.strip()
     if isinstance(notes, str):
         raise TypeError("notes must be a sequence of strings, not a single string")
     if not isinstance(statement, ResourceStatement):
@@ -216,7 +223,7 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
         figure_header.append('Volume (m3)')
     figure_header.append('Tonnes')
     if 'grades' in columns:
-        figure_header += [f"{v} grade" for v in variables]
+        figure_header += [f"{v} {value_label}" for v in variables]
     if 'contained' in columns:
         figure_header += [f"{v} contained" for v in variables]
     header = tuple(label_columns + figure_header)
@@ -294,10 +301,13 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
                                adds_up=rounded_parts_add_up(parts, aggregate, aggregate_sf)))
 
     has_inferred = Category.INFERRED in shown
+    weighted = 'Grades are' if value_label == 'grade' else f"{value_label[0].upper()}{value_label[1:]} values are"
+    weighted_note = f"{weighted} tonnage-weighted"
+    if 'contained' in columns:        # the contained-content clause only when that column is shown
+        weighted_note += "; contained content is computed from unrounded tonnes and grades, then rounded"
     generated = [f"Tonnes are reported at the reference point '{statement.reference_point}' on a "
                  f"{statement.density_basis} density basis.",
-                 "Grades are tonnage-weighted; contained content is computed from unrounded tonnes and grades, "
-                 "then rounded."]
+                 weighted_note + '.']
     rounding_note = f"Figures are rounded to {sf} significant figures"
     if has_inferred:
         rounding_note += (f"; Inferred figures, and totals that include them, are rounded to {inferred_sf} and "
@@ -309,7 +319,8 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
 
     # Free text supplied by the user or carried by the rows; the generated notes around it are fixed wording.
     texts = [('note', str(n)) for n in notes]
-    texts += [('reference_point', statement.reference_point or ''), ('qualifier', qualifier.strip())]
+    texts += [('reference_point', statement.reference_point or ''), ('qualifier', qualifier.strip()),
+              ('value_label', value_label)]
     texts += [('variable', v) for v in variables]
     texts += [('domain', d) for d in dict.fromkeys(r.domain for r in statement.rows)]
     texts += [('product', p) for p in dict.fromkeys(r.product for r in statement.rows) if p is not None]
@@ -319,7 +330,8 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
     record = dict(sf=sf, inferred_sf=inferred_sf, qualifier=qualifier.strip(), has_inferred=has_inferred,
                   categories_shown=[c.value for c in shown], combined=[[c.value for c in g] for g in groups],
                   sum_checks=sum_checks, n_texts_checked=len(texts), grand_total_shown=bool(add_total),
-                  whitelist=None if whitelist is None else list(whitelist), columns=list(columns))
+                  whitelist=None if whitelist is None else list(whitelist), columns=list(columns),
+                  value_label=value_label)
     return FormattedStatement(columns=header, rows=table, notes=all_notes, term_flags=flags, record=record)
 
 

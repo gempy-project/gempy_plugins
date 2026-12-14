@@ -423,7 +423,9 @@ for statement_row in statement.rows:
 # Each product is presented in its own table, so tonnes of different products are
 # never added together. Rounding to three significant figures, and to two for
 # Inferred, is *an industry convention, used for illustration only*; the CP chooses
-# it. The note carries the clarifying statement on the basis.
+# it. ``value_label='quality'`` heads the oxide columns as qualities rather than
+# grades; the figures are the same tonnage-weighted means. The note carries the
+# clarifying statement on the basis.
 
 # %%
 basis_note = ('Tonnes and qualities are in situ and as mined (dry basis); no processing or saleable-product '
@@ -434,7 +436,7 @@ for product in product_names:
     if not rows:
         continue
     table = format_statement(ResourceStatement.from_rows(rows, metadata=statement.metadata), sf=3, inferred_sf=2,
-                             columns=('tonnes', 'grades'), notes=[basis_note])
+                             columns=('tonnes', 'grades'), value_label='quality', notes=[basis_note])
     formatted[product] = table
     print(f"\n{product}\n")
     print(table.to_markdown())
