@@ -141,8 +141,10 @@ def extra_id(slug: str) -> str:
 #: ``to_evidence()`` emits items under exactly these IDs (one item per ID, in this
 #: order, unless DESIGN.md says otherwise). B1's ``TABLE1_ITEMS`` must hold every
 #: ``T1-``/``C`` ID listed here; a mismatch against the standard is raised at the
-#: wave gate, not fixed silently. Keys are ``module.Class`` names or, for a method,
-#: ``Class.method``.
+#: wave gate, not fixed silently. Keys are ``module.Class`` names, ``Class.method``
+#: for a method, or a bare module name (``'indicators'``, ``'statement'``,
+#: ``'multivariate'``, ``'evaluation'``) for every report of a module whose classes are
+#: not named yet (Wave 2 and evaluation).
 REPORT_ITEM_IDS: Mapping[str, Tuple[str, ...]] = {
     'capping.CappingReport': ('T1-4.2(ii)',),
     'compositing.CompositingReport': ('T1-4.2(ii)',),
@@ -254,7 +256,7 @@ class DiagnosticsKeys:
     # per-cell estimation diagnostics
     KRIGING_VARIANCE = 'kriging_variance'            # point-support estimation variance (block support: BLOCK_VARIANCE)
     BLOCK_VARIANCE = 'block_variance'                # posterior variance of the block/panel average
-    SLOPE_OF_REGRESSION = 'slope_of_regression'      # cov(Z, Z*) / var(Z*); NaN under global simple kriging (DESIGN.md)
+    SLOPE_OF_REGRESSION = 'slope_of_regression'      # cov(Z, Z*) / var(Z*); NaN under simple kriging (DESIGN.md)
     KRIGING_EFFICIENCY = 'kriging_efficiency'        # (prior var - estimation var) / prior var, same support (DESIGN.md)
     SUM_OF_WEIGHTS = 'sum_of_weights'
     NEGATIVE_WEIGHT_FRACTION = 'negative_weight_fraction'  # sum |negative weights| / sum |weights|

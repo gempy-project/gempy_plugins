@@ -69,7 +69,8 @@ unfinished code.
   `weights`) and raise `ValueError` with a clear message when the field is needed and is
   `None`. Their tests set the attribute after construction
   (`samples = ConditioningData(x, y, z, v); samples.hole_id = ...`), because the keyword
-  does not exist until A1 lands.
+  does not exist until A1 lands. Until then `for_domain()` drops these attributes, so
+  set them on the per-domain subset, or mask them yourself with the same domain mask.
 - **Report evidence IDs** come from `contracts.REPORT_ITEM_IDS` (see "Report -> item
   ID"). Do not hardcode other IDs.
 
@@ -194,7 +195,7 @@ Per-cell keys map to arrays shaped like the field and are listed in
 |---|---|
 | `kriging_variance` | Point estimation variance |
 | `block_variance` | Posterior variance of the block or panel average |
-| `slope_of_regression` | `cov(Z, Z*) / var(Z*)`; NaN under global simple kriging (see below) |
+| `slope_of_regression` | `cov(Z, Z*) / var(Z*)`; NaN under simple kriging (see below) |
 | `kriging_efficiency` | `(prior variance - estimation variance) / prior variance`, on the same support (see below) |
 | `sum_of_weights` | Sum of the kriging weights |
 | `negative_weight_fraction` | Sum of the absolute negative weights over the sum of the absolute weights |
@@ -217,6 +218,8 @@ Notation, for a block `B` of active nodes (a single node for point support):
 
 - `C` is the covariance of the stationary field: the 2F-feature covariance
   `phi phi^T`, **excluding** the constant unknown-mean feature. `N = diag(noise)`.
+  In this block `C_oo = phi_o phi_o^T` is noise-free (unlike the A2 section below,
+  where `C_oo` includes `diag(noise)`); noise enters only through `N`.
 - `lambda` are the estimator's weights to the observations: simple-kriging weights, or
   the unknown-mean (ordinary-kriging) weights when `unknown_mean_variance` is set.
   Observations in other components have weight 0.
@@ -233,11 +236,13 @@ Definitions:
 - `slope_of_regression = (lambda . c_oB) / (lambda^T (C_oo + N) lambda)`.
 - `kriging_efficiency = (s0^2 - sE^2) / s0^2`. It can be negative under unknown-mean
   weights with poor data. NaN where `s0^2 == 0`.
-- **Under global simple kriging** (`unknown_mean_variance=None`, all observations of
-  the component used) the slope is identically 1 by construction and carries no
-  information, so `slope_of_regression` holds **NaN**. `estimation_method` records
-  which estimator ran. Kriging efficiency is still computed. With a restricted
-  neighbourhood (GSTools path) or unknown-mean weights the slope is computed from the
+- **Under simple kriging** (known mean: `unknown_mean_variance=None` on the engine
+  path, `gs.krige.Simple` on the GSTools path) the slope is identically 1 for any set
+  of observations, global or a restricted neighbourhood, because the weights solve
+  `(C_oo + N) lambda = c_oB`. It carries no information, so `slope_of_regression`
+  holds **NaN**. `estimation_method` records which estimator ran. Kriging efficiency
+  is still computed. Under unknown-mean weights (engine `unknown_mean_variance` set;
+  GSTools `Ordinary`, its default, or `Universal`) the slope is computed from the
   formula.
 - Wave 2 consumers (indicators, classification) read NaN as "not informative" and
   check `estimation_method`; they never substitute 1.
@@ -412,7 +417,9 @@ ConditionalGaussianField.diagnostics_for(nodes) -> dict of C6 keys (sum_of_weigh
 `GaussianFieldSimulator.condition` (which forwards it; A2 owns that one method in
 `gaussian_fields/spectral.py`). `None` keeps today's simple kriging. A value is the
 prior variance, in squared property units, of an added constant feature whose prior
-mean is `mean`. There is no default value; the caller picks it and A2 documents how the
+mean is `mean`. The constant feature is **per component** (one independent unknown
+mean per geological component), so cross-component weights stay exactly 0 and the
+straddling-block formula above still holds. There is no default value; the caller picks it and A2 documents how the
 sum-of-weights tolerance depends on it. The value is recorded in the metadata. Slope of
 regression and kriging efficiency follow C6 "Slope of regression and kriging
 efficiency" (constant feature excluded from `C`). The Wave 0 spike test reads private attributes (`_blocks`, `_basis`,

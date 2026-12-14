@@ -23,7 +23,7 @@ or ``block_model.density``) a ``ValueError`` is raised. ``factor`` and
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable, List, Optional
+from typing import TYPE_CHECKING, Callable, List, Optional, Union
 
 import numpy as np
 
@@ -52,7 +52,7 @@ class ExtrapolationReport:
 def assess_extrapolation(block_model: 'BlockModel', sample_xyz: np.ndarray, mask: np.ndarray, *, basis: str,
                          nominal_spacing: Optional[float], factor: Optional[float],
                          metric: Optional[Callable[[np.ndarray], np.ndarray]] = None,
-                         density: Optional[np.ndarray] = None) -> ExtrapolationReport:
+                         density: Optional[Union[float, np.ndarray]] = None) -> ExtrapolationReport:
     """Assess extrapolation of ``mask`` cells beyond the samples.
 
     ``nominal_spacing`` and ``factor`` are required for ``basis='distance'`` (pass
