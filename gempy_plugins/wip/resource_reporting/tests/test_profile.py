@@ -145,9 +145,14 @@ def test_wording_flags_labels_and_notes():
 def test_evidence_items_and_markdown():
     formatted = format_statement(three_categories(), sf=2, inferred_sf=1)
     evidence = formatted.to_evidence()
-    assert [e.item_id for e in evidence] == [REPORT_ITEM_IDS['wording.check_terms'][0], REPORT_ITEM_IDS['rounding'][0]]
+    assert [e.item_id for e in evidence] == [REPORT_ITEM_IDS['wording.check_terms'][0], REPORT_ITEM_IDS['rounding'][0],
+                                             *REPORT_ITEM_IDS['profile.format_statement']]
+    assert [e.item_id for e in evidence[2:]] == ['C6.15', 'C6.16']
     assert evidence[1].payload['sf'] == 2 and evidence[1].payload['inferred_sf'] == 1
     assert evidence[1].payload['sum_note'] is True
+    assert [e.kind for e in evidence[2:]] == ['note', 'note']                # notes of the refusals applied
+    assert evidence[2].payload['grand_total_shown'] is True and evidence[2].payload['combined'] == []
+    assert evidence[3].payload['contained_shown'] is True
     json.dumps([e.to_dict() for e in evidence])
     markdown = formatted.to_markdown()
     assert markdown.splitlines()[0] == '| Category | Tonnes | cu grade | cu contained |'

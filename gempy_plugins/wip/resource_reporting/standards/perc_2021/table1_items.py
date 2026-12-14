@@ -64,6 +64,8 @@ _ITEMS: Tuple[Tuple[str, str, str, Tuple[str, ...], bool], ...] = (
     ('C6.19', '4.5', 'Words to avoid when stating resources', ('wording.check_terms',), True),
     ('C6.22', '4.5', 'Rounding and qualifying the reported estimates',
      ('rounding.round_sig', 'rounding.qualify_inferred', 'rounding.sum_note'), True),
+    ('C6.15', '4.5', 'Combined categories shown beside individual figures', (), True),
+    ('C6.16', '4.5', 'Contained content stated with tonnes and grades', (), True),
 )
 
 
