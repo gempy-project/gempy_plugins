@@ -110,9 +110,11 @@ class ConditionalGaussianField:
 
     ``basis_warning_ratio`` (default 0.2, ``None`` disables the warning) is a
     numerical-health knob like ``rank_tolerance``, not a resource threshold: it only
-    decides whether the warning is issued and never changes a result. 0.2 lies below
-    the exact-data case above and above the noisy cases of that study (noise about 3 %
-    of the sill) that kept coverage within about 0.05 of nominal.
+    decides whether the warning is issued and never changes a result. It is a rule of
+    thumb: in that study 0.2 flagged every design with every cell sampled and most of
+    the exact-data runs above (ratios 0.19 to 0.22), and stayed silent for the same
+    design with noise about 3 % of the sill (ratios 0.12 to 0.19), whose intervals
+    still lost about 0.04 of coverage to the finite basis. Lower it for a stricter check.
     """
 
     def __init__(self, simulator, observations, values, *, mean=0., noise_variance=0., rank_tolerance=1e-12,
