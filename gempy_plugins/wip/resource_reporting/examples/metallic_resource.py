@@ -78,7 +78,6 @@ from gempy_plugins.property_estimation.compositing import composite
 from gempy_plugins.property_estimation.declustering import (
     cell_declustering_weights, declustered_mean, declustering_curve)
 from gempy_plugins.property_estimation.drillholes import DrillholeSamples
-from gempy_plugins.property_estimation.examples.geological_models import make_geological_model
 from gempy_plugins.property_estimation.gaussian_fields import GaussianCovariance, GaussianFieldSimulator
 from gempy_plugins.property_estimation.geological_coordinates import (
     AnisotropicGraph, GeologicalEmbedding, GeologicalMetricField)
@@ -176,7 +175,7 @@ RESOLUTION = (25, 10, 25)          # 4 m cells over 100 x 40 x 100 m
 truth = make_synthetic_truth(             # parameters of the synthetic world, unknown to the CP
     'faulted', RESOLUTION, seed=5, range_m=45., log_mean=-0.2, log_std=0.7, density_mean=2.75, density_std=0.07,
     density_correlation=0.5, mineralised_unit='lower', grade_unit='%', density_basis='dry', grade_name='cu',
-    anisotropy=(1., 0.5))
+    anisotropy=(1., 0.5), model_kwargs=dict(compute_gradients=True))   # gradients: see the CP's model below
 print(f"Truth: {truth.covariance['model']} covariance of the normal scores, practical range "
       f"{truth.covariance['practical_range']} m, {truth.covariance['n_frequencies']} spectral features")
 
@@ -234,15 +233,15 @@ print(f"{len(samples)} intervals in {len(samples.holes)} holes; desurvey: {sampl
 # %%
 # The CP's structural model
 # -------------------------
-# The domains come from a GemPy model. For brevity the CP's model here has the same
-# geometry as the one that generated the truth, computed with scalar-field gradients
-# so that geological coordinates can be built on it. A real study would interpolate
-# it from logged contacts (``campaign.contacts``) and mapping, and that model would
+# The domains come from a GemPy model. For brevity the CP's model here is the GemPy
+# model that generated the truth (``truth.geo_model``), computed with scalar-field
+# gradients so that geological coordinates can be built on it. A real study would
+# interpolate it from logged contacts (``campaign.contacts``) and mapping, and that model would
 # differ from the truth. GemPy records how the model was built, but the assumptions
 # behind it are a CP note (``T1-4.1(i)`` has no automatic producer).
 
 # %%
-geo_model = make_geological_model('faulted', RESOLUTION, compute_gradients=True)
+geo_model = truth.geo_model
 units = list(geo_model.structural_frame.elements_names)
 LOWER = units.index('lower') + 1                      # lith id of the mineralised unit
 block_model = BlockModel.from_geo_model(geo_model)    # every domain, waste included
@@ -744,7 +743,7 @@ print(f"Reported cells: estimate {reported_tg.grade['cu']:.3f} % Cu, truth {true
 # %%
 record.add('T1-4.1(i)', 'note', dict(model='make_geological_model("faulted")', resolution=list(RESOLUTION),
                                      units=units, domains={k: list(v) for k, v in DOMAINS.items()}),
-           summary='Structural model: two layers and a vertical fault, interpolated by GemPy; same geometry as '
+           summary='Structural model: two layers and a vertical fault, interpolated by GemPy; the model of '
                    'the synthetic truth (a real study builds it from logged contacts).')
 record.add('T1-3.7(i)', 'note', dict(method='mean measured dry density of composites per logged unit',
                                      density_t_m3={units[k - 1]: v for k, v in density_by_unit.items()}),
