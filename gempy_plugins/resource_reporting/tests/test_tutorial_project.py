@@ -1,8 +1,8 @@
-"""The shared tutorial project rebuilds the metallic worked example stage by stage."""
+"""The shared tutorial project rebuilds the synthetic copper project stage by stage."""
 import numpy as np
 import pytest
 
-from gempy_plugins.resource_reporting.tutorial_project import CHOICES, STAGES, copper_project
+from gempy_plugins.resource_reporting.examples.tutorial_project import CHOICES, STAGES, copper_project
 
 
 @pytest.fixture(scope='module')
@@ -21,10 +21,11 @@ def test_unknown_stage_is_refused():
         copper_project('statement')
 
 
-def test_full_project_matches_the_metallic_example(full):
-    """Same numbers as the original worked example (1146 of 6250 cells retained)."""
+def test_full_project_regression(full):
+    """Pinned result of the full project (1147 of 6250 cells retained; the old worked example gave 1146
+    before the nugget became a share of the total variance)."""
     assert full.extraction.mask.size == 6250
-    assert int(full.extraction.mask.sum()) == 1146
+    assert int(full.extraction.mask.sum()) == 1147
     assert set(full.domains) == {'lower unit, west block', 'lower unit, east block'}
     assert full.realizations.values.shape[0] == CHOICES['n_realizations']
     assert np.isfinite(full.block_model.fields['cu'][full.block_model.lith == full.lower]).all()

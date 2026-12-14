@@ -13,26 +13,30 @@ modelling choice and threshold the tutorials use. They are CP-defined for this
 synthetic example (or an industry convention, used for illustration only, where
 marked) and are not recommendations. Not a compliance tool.
 
-Stages, in order (each includes the ones before it):
+Stages, in order (each includes the ones before it). The tutorials do not follow this
+order exactly: each calls the stages it needs and then shows its own step in full.
 
-=================  ==========================================================  =========
-stage              adds to the project                                         tutorial
-=================  ==========================================================  =========
-``tables``         truth, campaigns, collar/survey/assay/lithology tables,     1
+=================  ==========================================================
+stage              adds to the project
+=================  ==========================================================
+``tables``         truth, campaigns, collar/survey/assay/lithology tables,
                    the CP's GemPy model and the mineralised domains
-``samples``        desurveyed drillhole samples                                1
-``composites``     composites at domain contacts and the capped grade          2
-``block_model``    block model with density, composites assigned to domains,   3
+``samples``        desurveyed drillhole samples
+``composites``     composites at domain contacts and the capped grade
+``block_model``    block model with density, composites assigned to domains,
                    declustering weights per domain
-``estimate``       geological-coordinate engines per domain, the estimate      5
+``estimate``       geological-coordinate engines per domain, the estimate
                    and its kriging variance on the block model
-``realizations``   normal-score transforms and conditional realizations        6
-``ensemble``       perturbed geological ensemble                               8
-``indicators``     confidence indicators per domain (merged) and the nominal   9
+``realizations``   normal-score transforms and conditional realizations
+``ensemble``       perturbed geological ensemble
+``indicators``     confidence indicators per domain (merged) and the nominal
                    spacing of the regular campaign
-``classification`` CP criteria and the classification with its override        9
-``extraction``     block values, constraining shell, cut-off and contiguity    10
-=================  ==========================================================  =========
+``classification`` CP criteria and the classification with its override
+``extraction``     block values, constraining shell, cut-off and contiguity
+=================  ==========================================================
+
+The nugget is a share of the total variance (``nugget_fraction``): the structured
+covariance carries the rest, so the model variance equals the sample variance.
 """
 from __future__ import annotations
 
@@ -60,7 +64,10 @@ CHOICES: Dict[str, Any] = dict(
     cap_candidates_pct=(1.9, 2.1, 2.3), cap_pct=2.1,
     decluster_cell_m=(20.0, 20.0, 10.0), decluster_curve_m=(5.0, 10.0, 20.0, 40.0),
     # estimation
-    anisotropy_ratio=2.0, length_scale_m=9.0, nugget_fraction=0.3, unknown_mean_factor=10.0,
+    anisotropy_ratio=2.0, length_scale_m=9.0,
+    nugget_fraction=0.3,                      # nugget share of the total variance (the rest is structured)
+    unknown_mean_factor=10.0,                 # prior variance of the local mean, in units of the total variance
+   
     n_frequencies=1024, n_realizations=64, embedding=dict(stencil_radius=2, landmarks=32, dimensions=3),
     basis_seed=101, master_seed=2026, geology_seed=7,
     # geological uncertainty
@@ -172,7 +179,7 @@ def copper_project(upto: str) -> CopperProject:
 # ---------------------------------------------------------------------------
 
 def _tables(p: CopperProject, c) -> None:
-    from .evaluation import drill_clustered, drill_regular, make_synthetic_truth
+    from ..evaluation import drill_clustered, drill_regular, make_synthetic_truth
     t = c['truth']
     p.truth = make_synthetic_truth(
         'faulted', c['resolution'], seed=t['seed'], range_m=t['range_m'], log_mean=t['log_mean'],
@@ -261,8 +268,11 @@ def _estimate(p: CopperProject, c) -> None:
         values, weights = subset.values, subset.weights
         mean = declustered_mean(values, weights)
         sill = float(np.cov(values, aweights=weights))
-        simulator = GaussianFieldSimulator(embedding, GaussianCovariance(c['length_scale_m'], sill), dtype='float64',
-                                           n_frequencies=c['n_frequencies'], basis_seed=c['basis_seed'])
+        # the sample variance is the total sill: a structured part plus the nugget, not the nugget on top of it
+        structured = (1. - c['nugget_fraction']) * sill
+        simulator = GaussianFieldSimulator(embedding, GaussianCovariance(c['length_scale_m'], structured),
+                                           dtype='float64', n_frequencies=c['n_frequencies'],
+                                           basis_seed=c['basis_seed'])
         estimator = simulator.condition(position, values, mean=mean, noise_variance=c['nugget_fraction'] * sill,
                                         unknown_mean_variance=c['unknown_mean_factor'] * sill)
         moments = estimator.moments()
@@ -285,7 +295,10 @@ def _realizations(p: CopperProject, c) -> None:
     for (label, key), seed in zip(p.domains.items(), p.seeds):
         subset, engine = p.by_domain[label], p.engines[label]
         transform = NormalScoreTransform.fit(subset.values, subset.weights)
-        unit_sill = GaussianFieldSimulator(engine['embedding'], GaussianCovariance(c['length_scale_m'], 1.0),
+        # normal scores have unit variance: structured part 1 - nugget, nugget as noise. The realizations are of
+        # the structured field at cell centres; they do not add the nugget back.
+        unit_sill = GaussianFieldSimulator(engine['embedding'],
+                                           GaussianCovariance(c['length_scale_m'], 1. - c['nugget_fraction']),
                                            dtype='float64', n_frequencies=c['n_frequencies'],
                                            basis_seed=c['basis_seed'])
         latent = unit_sill.condition(engine['nodes'], transform.forward(subset.values), mean=0.,
@@ -298,7 +311,7 @@ def _realizations(p: CopperProject, c) -> None:
 
 
 def _ensemble(p: CopperProject, c) -> None:
-    from .geological_uncertainty import run_perturbed_ensemble, surface_point_jitter
+    from ..geological_uncertainty import run_perturbed_ensemble, surface_point_jitter
     p.ensemble = run_perturbed_ensemble(p.geo_model,
                                         surface_point_jitter((0., 0., c['contact_sigma_z_m']),
                                                              elements=['upper', 'lower']),
@@ -307,9 +320,9 @@ def _ensemble(p: CopperProject, c) -> None:
 
 
 def _indicators(p: CopperProject, c) -> None:
-    from .indicators import LocalSpacingOptions, compute_indicators
-    from .panels import PanelScheme
-    from .spacing import hole_reference_points, nominal_spacing
+    from ..indicators import LocalSpacingOptions, compute_indicators
+    from ..panels import PanelScheme
+    from ..spacing import hole_reference_points, nominal_spacing
     p.indicator_reports, merged = [], {}
     for label, key in p.domains.items():
         report = compute_indicators(p.block_model, p.by_domain[label], engine=p.estimators[label],
@@ -327,9 +340,9 @@ def _indicators(p: CopperProject, c) -> None:
 
 
 def _classification(p: CopperProject, c) -> None:
-    from .classification import ClassificationCriteria, MajorityFilter, MinContiguousVolume, Rule, Smoothing, \
+    from ..classification import ClassificationCriteria, MajorityFilter, MinContiguousVolume, Rule, Smoothing, \
         assign_categories
-    from .contracts import Category
+    from ..contracts import Category
     m, i = c['measured'], c['indicated']
     p.criteria = ClassificationCriteria(
         rules={
@@ -360,8 +373,8 @@ def _classification(p: CopperProject, c) -> None:
 
 
 def _extraction(p: CopperProject, c) -> None:
-    from . import rpeee
-    from .rpeee import CutoffRule, apply_cutoff, combine, min_contiguous_volume
+    from .. import rpeee
+    from ..rpeee import CutoffRule, apply_cutoff, combine, min_contiguous_volume
     bm = p.block_model
     p.economics = rpeee.EconomicParameters(**c['economics'], basis='synthetic USD; price per t Cu; costs per t rock; '
                                                                    'CP-defined for this synthetic example')
