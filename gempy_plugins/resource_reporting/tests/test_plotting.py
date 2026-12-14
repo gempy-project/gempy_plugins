@@ -474,3 +474,25 @@ def test_rpeee_caption_lists_each_step_readably():
     assert '{' not in text and 'x' * 50 not in text
     assert 'Full parameters: rpeee.record and the run record.' in text.replace('\n', ' ')
     check_common(fig)
+
+
+def test_rpeee_long_caption_stays_below_the_axes():
+    """Six combined steps: the caption must not overlap the axes, their tick labels or axis labels."""
+    bm = make_block_model()
+    cut = np.zeros(bm.n_cells, dtype=bool)
+    cut[:10] = True
+    names = ['cutoff', 'quality', 'shell', 'licence', 'topography', 'contiguity']
+    parts = tuple(dict(steps=name, record=dict(step=name, rule=f'{name} rule', flag=True, value=1.5, note='a\nb'))
+                  for name in names)
+    combined = RPEEEResult(cut, dict(step='combined', operation='and', parts=parts),
+                           steps={name: cut for name in names})
+    fig, axes = plotting.plot_rpeee(combined, bm, section=('y', 5.))
+    text = caption_of(fig)
+    assert 'cutoff: rule=cutoff rule, flag=True, value=1.5, note=a b' in text   # string steps, bools, newlines
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    caption = next(t for t in fig.texts if t.get_gid() == plotting.CAPTION_GID)
+    caption_top = caption.get_window_extent(renderer).y1
+    axes_bottom = min(ax.get_tightbbox(renderer).y0 for ax in np.ravel(axes))
+    assert caption_top <= axes_bottom
+    check_common(fig)

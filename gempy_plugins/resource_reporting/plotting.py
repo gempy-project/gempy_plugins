@@ -89,7 +89,7 @@ _TEXT_SECONDARY = '#666666'
 _PRODUCT_COLORS = SERIES_COLORS[1:]   # products never share the 'Retained' colour
 
 _CAPTION_CHARS_PER_INCH = 17    # formatting knob: caption wrap width per inch of figure (not a threshold)
-_CAPTION_LINE_FRACTION = 0.022  # formatting knob: figure-height fraction per caption line
+_CAPTION_LINE_SPACING = 1.3     # formatting knob: caption line height as a multiple of its font size
 _RECORD_VALUE_CHARS = 40        # formatting knob: longest text value shown in a caption
 _RECORD_PAIRS_PER_STEP = 6      # formatting knob: settings shown per RPEEE step in a caption
 _AXIS_NAMES = 'xyz'
@@ -281,7 +281,10 @@ def set_caption(fig, text: str):
                           gid=CAPTION_GID)
     artist.set_text(wrapped)
     n_lines = wrapped.count('\n') + 1
-    bottom = min(.4, _CAPTION_LINE_FRACTION * (n_lines + 1))
+    # Height of the drawn caption as a figure fraction (font size in points, 72 points per inch),
+    # plus one spare line, so the axes and their tick labels sit above it.
+    line = artist.get_fontsize() * _CAPTION_LINE_SPACING / 72. / fig.get_figheight()
+    bottom = min(.6, line * (n_lines + 1) + .005)
     engine = fig.get_layout_engine()
     if engine is not None and hasattr(engine, 'set') and 'rect' in getattr(engine, 'get', lambda: {})():
         engine.set(rect=(0, bottom, 1, 1 - bottom))
@@ -669,12 +672,14 @@ def _scalar_pairs(record: Mapping[str, Any], prefix: str = '') -> List[str]:
         name = f"{prefix}{key}"
         if isinstance(value, Mapping) and not prefix:
             pairs += _scalar_pairs(value, prefix=f"{key}.")
-        elif isinstance(value, (bool, np.bool_)) or value is None:
+        elif value is None:
             continue
+        elif isinstance(value, (bool, np.bool_)):
+            pairs.append(f"{name}={bool(value)}")
         elif isinstance(value, (int, float, np.integer, np.floating)):
             pairs.append(f"{name}={_fmt(value)}")
         elif isinstance(value, str) and len(value) <= _RECORD_VALUE_CHARS and key != 'step':
-            pairs.append(f"{name}={value}")
+            pairs.append(f"{name}={' '.join(value.split())}")
     return pairs
 
 
@@ -682,9 +687,14 @@ def _record_summary(record: Mapping[str, Any]) -> List[str]:
     """Readable caption lines for an RPEEE record: one line per step with its short settings."""
     record = record if isinstance(record, Mapping) else {}
     parts = record.get('parts')
-    if record.get('operation') and isinstance(parts, list):
-        entries = [(', '.join(map(str, part.get('steps') or [])) or 'step', part.get('record') or {})
-                   for part in parts if isinstance(part, Mapping)]
+    if record.get('operation') and isinstance(parts, (list, tuple)):
+        entries = []
+        for part in parts:
+            if not isinstance(part, Mapping):
+                continue
+            steps = part.get('steps') or []
+            steps = [steps] if isinstance(steps, str) else list(steps)
+            entries.append((', '.join(map(str, steps)) or 'step', part.get('record') or {}))
     else:
         entries = [(str(record.get('step') or 'settings'), record)]
     lines = []
@@ -692,7 +702,7 @@ def _record_summary(record: Mapping[str, Any]) -> List[str]:
         pairs = _scalar_pairs(rec if isinstance(rec, Mapping) else {})
         shown = pairs[:_RECORD_PAIRS_PER_STEP]
         more = f" (+{len(pairs) - len(shown)} more)" if len(pairs) > len(shown) else ''
-        lines.append(f"{name}: {', '.join(shown) or 'see the record'}{more}")
+        lines.append(f"{' '.join(name.split())}: {', '.join(shown) or 'see the record'}{more}")
     lines.append('Full parameters: rpeee.record and the run record.')
     return lines
 

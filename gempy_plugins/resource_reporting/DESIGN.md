@@ -872,8 +872,8 @@ the samples the neighbourhood selects.
   `{version, path}` for modules already in `sys.modules`, else `None`; nothing new
   is imported) and `version_mismatch` (names whose imported `__version__` differs
   from installed metadata, local `+...` labels ignored); the summary names them.
-  `gempy_plugins.__version__` is set to `gempy.__version__` in
-  `gempy_plugins/__init__.py`, so its imported version is gempy's; decide at G1.
+  (Resolved at G1: `gempy_plugins.__version__` is now the plugin's installed version,
+  so `version_mismatch` no longer applies to `gempy_plugins`.)
 - **A2 conditioning.** Each entry of `ConditionalGaussianField.diagnostics` adds
   `observations_per_frequency` (`n / F`), `effective_observations`
   (`trace(P^T P)` with `P = W^T phi_o`; the retained rank for exact data, smaller
@@ -939,10 +939,15 @@ the samples the neighbourhood selects.
 - **`gempy_plugins.__version__`** is the plugin's own version: installed metadata
   first, then the generated `_version.py`, then `'unknown'`. It no longer echoes
   gempy's version, so C9 `software_versions` records the plugin correctly.
-- **Figure captions** join their parts with line breaks. `plot_rpeee` shows one line
-  per step with at most six short `key=value` settings (text values of 40 characters
-  or fewer, one nested level) instead of a truncated JSON dump; the full parameters
-  stay in `rpeee.record` and the run record.
+- **Figure captions** join their parts with line breaks, and the space reserved for
+  them follows the caption's font size and line count, so a long caption stays below
+  the axes and their labels (tested with six steps). `plot_rpeee` shows one line per
+  step with at most six short `key=value` settings (booleans included, text values of
+  40 characters or fewer with line breaks flattened, one nested level) instead of a
+  truncated JSON dump; the full parameters stay in `rpeee.record` and the run record.
+- **`evaluation/RESULTS.md`** was not regenerated at G1: only its module paths were
+  rewritten by the move. Its recorded imported `gempy_plugins` version is still
+  gempy's (the pre-G1 behaviour). Regenerate it after reinstalling the plugin.
 - `PROSE_EXEMPTIONS` keeps DESIGN.md at 80 KB: it is the internal design record, not
   user documentation.
 - The examples stay in `examples/` for G1. G2 places the tutorials in the gempy repo,
@@ -957,8 +962,13 @@ the samples the neighbourhood selects.
   Wave 2 baseline). The stacked Wave 2 tip gave 756 passed, 5 skipped; after the
   Wave 2 integration it gives **769 passed, 5 skipped** (the Wave 3 baseline). The
   stacked Wave 3 tip gave 845 passed, 1 failed, 5 skipped; after the Wave 3
-  integration it gives **855 passed, 5 skipped** (the Wave 4 baseline). Without `--ignore`, collection stops at
+  integration it gives **855 passed, 5 skipped** (the Wave 4 baseline); after G1 it
+  gives **858 passed, 5 skipped**. Without `--ignore`, collection stops at
   `archive/map2gempy/tests/test_map2loop.py` (`ModuleNotFoundError: gempy.core.grid_modules`).
+- **Stale editable install.** In `~/.venv/2025` the `gempy_plugins` metadata
+  (`2023.2.1.dev9+...`) dates from the last `pip install -e .`, and the tracked
+  `_version.py` is older still, so `gempy_plugins.__version__` is out of date there.
+  Reinstall (`pip install -e . --no-deps`) before generating evidence that cites it.
 - **gempy_probability** fails to import in `~/.venv/2025` (arviz 1.x expects a
   different matplotlib). B3 must keep it optional and test the adapter with plain
   arrays.

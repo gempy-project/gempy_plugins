@@ -1,6 +1,6 @@
 """Several property variables on one grid, derived variables and sample correlations (owner: C7).
 
-Wip support for resource reporting (see ``resource_reporting/DESIGN.md``). It is
+Support for resource reporting (see ``resource_reporting/DESIGN.md``). It is
 not a compliance tool: it records how variables were estimated and how derived
 quantities were computed, so a Competent Person can judge and disclose it.
 

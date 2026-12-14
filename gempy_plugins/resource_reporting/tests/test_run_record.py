@@ -153,4 +153,8 @@ def test_plugin_version_is_its_own_not_gempys():
     import importlib.metadata
 
     import gempy_plugins
-    assert gempy_plugins.__version__ == importlib.metadata.version('gempy_plugins')
+    try:
+        installed = importlib.metadata.version('gempy_plugins')
+    except importlib.metadata.PackageNotFoundError:
+        pytest.skip('gempy_plugins is not installed (source tree only)')
+    assert gempy_plugins.__version__ == installed
