@@ -1,10 +1,11 @@
-# resource_reporting: design and frozen contracts (Wave 0, amended at Gate 1)
+# resource_reporting: design and frozen contracts (Wave 0, amended at Gates 1 and 2)
 
 Status: **wip, unstable API.** This page freezes the shared contracts C1–C12 so the
 Wave 1 packages can be built in parallel. If a Wave 1 package needs to change a
 contract, flag it at the wave gate. Do not change it silently. Amendments and
 additions approved at Gate 1 (Wave 1 integration) are marked **(Gate 1)**; they are
-binding for Wave 2.
+binding for Wave 2. Those approved at Gate 2 (Wave 2 integration) are marked
+**(Gate 2)** and are binding for Wave 3.
 
 The package is **not a compliance tool**. It records evidence that a Competent Person
 (CP) can use when preparing a disclosure oriented to the PERC Reporting Standard 2021.
@@ -20,7 +21,8 @@ Classification and every threshold remain the CP's decision.
   required arguments. `tests/test_contracts.py` enforces this with `inspect` for the
   stubs, and F5 extends it. `test_wip_signatures_have_no_numeric_defaults` bans *any*
   int or float default in the threshold-bearing modules (`contracts`, `extrapolation`,
-  `spacing`; Wave 2 adds `classification` and `rpeee/*`). Memory or formatting knobs
+  `spacing`, and **(Gate 2)** `classification` and every `rpeee` module including
+  `rpeee.pit_shell`). Memory or formatting knobs
   elsewhere, such as chunk sizes or JSON indent, may keep numeric defaults.
 - **No text of the standard.** Do not commit the standard's text or quote it in code or
   docs. Table 1 items get namespaced IDs plus a paraphrase of at most 8 words in our own
@@ -220,7 +222,10 @@ The stub signature is the contract. Key points:
   `grade >= cut-off` (`grade_tonnage_curve` records `cutoff_rule='grade >= cutoff'`).
   `PropertyRealizations.probability_above(threshold, *, inclusive=False)` keeps its
   strict default, so **Wave 2 always passes `inclusive=True`** when the threshold is a
-  cut-off. With default clamped tails (C4) realizations pile up exactly at the data
+  cut-off. **(Gate 2) Exception:** `rpeee.probability_passing` passes
+  `inclusive=False` for the `'>'` operator and for the complement of `'<='`
+  (`P(g <= c) = 1 - P(g > c)`); both are the correct strictness for those operators
+  (checked numerically). With default clamped tails (C4) realizations pile up exactly at the data
   minimum and maximum, so the two conventions differ there.
 - **Active embedding nodes.** A geological-coordinate embedding
   (`LandmarkGeologicalEmbedding`, one per unit) indexes *active nodes*. Active node `i`
@@ -374,8 +379,24 @@ Definitions:
 - **`ClassificationResult(category, convention_label, rationale, record)`.** The label
   and rationale are required and non-empty. `to_evidence()` emits `T1-4.4(i)`.
 - **`assign_categories`** (C2, Wave 2) returns a `ClassificationResult`. Its
-  `ClassificationCriteria` (rules, rationale, convention label, smoothing) has no
-  defaults.
+  `ClassificationCriteria` has no defaults.
+- **(Gate 2) `ClassificationCriteria`** has five required fields: `rules`,
+  `rationale`, `convention_label`, `smoothing` and `fallback`. `fallback` may be any
+  `Category`, UNCLASSIFIED included. Rules are evaluated Measured, then Indicated, then
+  Inferred, whatever the dict order; a NaN value never satisfies a rule.
+- **(Gate 2) No-data rule.** Cells where every indicator the rules use is NaN stay
+  UNCLASSIFIED whatever the fallback, and so do above-topography cells when
+  `block_model` is passed. `block_model` stays optional (C1 already writes NaN outside
+  populated cells), but examples and Wave 3 code always pass it. Code 0 therefore holds
+  no-data and above-topography cells as well as unclassified material; the statement
+  (C10) and figures never report it as a category.
+- **(Gate 2) Convention label.** `convention_label=None` in the criteria maps to the
+  label `'CP-defined'` (`classification.CP_DEFINED_LABEL`); `ClassificationResult`
+  stays strict, and `record['convention']['named_convention']` stays `None`.
+- **(Gate 2) Smoothing.** The majority filter's rule (more than half of the voting
+  neighbours in the same `(lith, fault)` domain) is fixed and recorded, not a
+  parameter. The filter and the minimum-volume step stay inside a domain and do not
+  wrap at grid edges; overrides are applied last and need a reason.
 
 ### C8. RPEEE result (`contracts.RPEEEResult`)
 
@@ -386,6 +407,42 @@ Definitions:
 - **Evidence.** `to_evidence()` emits `T1-4.3`.
 - **Shell naming.** The pit-shell step is called a "constraining shell", never a pit
   design.
+- **(Gate 2) Product names.** `record['products']` is frozen: a list of product names
+  indexed by `product_id`, in the order the specs were passed to
+  `apply_quality_specs`; `combine` copies it up whenever `product_id` is carried. The
+  statement and `plot_rpeee` read names from it.
+- **(Gate 2) `combine` layout.** `record['operation'] == COMBINE_OPERATION`,
+  `record['parts'] = [{'steps': [...], 'record': {...}}, ...]`; a repeated step name
+  gets a `_2`, `_3` ... suffix and nested combines are flattened. Step names emitted:
+  `cutoff`, `quality`, `contiguity`, `topography`, `licence`, `depletion`, `shell`;
+  surface, mesh and polygon steps use the name the user passes. Cell membership uses
+  the cell centre; surface polarity is `z > surface` (above) and `z <= surface`
+  (below); quality bounds and the cut-off (`grade >= cut-off`) are inclusive and NaN
+  cells fail; `depletion_mask` requires `z_range`.
+- **(Gate 2) Record nesting.** After `combine`, a step's record (for example the shell's
+  strip ratio and economic parameters) sits under `record['parts'][i]['record']`.
+  Read it from there, or keep the un-combined result.
+- **(Gate 2) Constraining shell (C4).** `rpeee.compute_pit_shell(block_model,
+  block_value, *, slopes, topography_mask=None, solver='maxflow')` returns an
+  `RPEEEResult` with step `'shell'`; `block_value(block_model, grade_variable, params,
+  *, density, grade_factor) -> BlockValue`, `EconomicParameters` (all fields required)
+  and `nested_shells` are re-exported from `rpeee`. Record paths:
+  `record['tonnes']['plant_feed_tonnes' | 'waste_tonnes' | 'total_tonnes' |
+  'strip_ratio' | 'plant_feed_definition']`, `record['economic_parameters']` (price,
+  costs, revenue factor, basis), `record['precedence']`, `record['solver']`. The record
+  holds no wall-clock timing, so it is deterministic for the same inputs.
+- **(Gate 2) The shell mask includes waste** inside the shell. A statement built from
+  the shell alone would report classified waste, so always `combine` the shell with a
+  cut-off step. Build the block model with waste domains included: shell cells with
+  zero volume fraction cost nothing to mine.
+- **(Gate 2) Evidence.** Every RPEEE step, `BreakevenCutoff` included, emits `T1-4.3`
+  for now. **Deferred roman refinement** (needs `REPORT_ITEM_IDS`, `TABLE1_ITEMS` and a
+  step-kind -> ID map in `RPEEEResult.to_evidence`; to be done at a later gate, using
+  this mapping from the reviewer's reading of the section 4.3 rows):
+  - `T1-4.3(i)`: cut-off, quality specs, strip ratio, depletion, contiguity;
+  - `T1-4.3(ii)`: constraining-shell slopes;
+  - `T1-4.3(iv)`: licence mask only;
+  - `T1-4.3(vii)`: prices, costs and recovery (including `BreakevenCutoff`).
 
 ### C9. `EvidenceItem`, `Report` and `RunRecord`
 
@@ -401,6 +458,12 @@ Definitions:
   - `extend(report_or_items)`
   - `software_versions(packages=None)`, which emits `T1-4.2(iv)` (kind `software`)
   - `by_item`, `to_json` and `to_markdown`
+  - **(Gate 2)** `metadata['run_id']`: a uuid4 hex string set at construction unless
+    supplied, restored by `from_json`; figure captions quote it with the title and
+    `created_utc`.
+  - **(Gate 2)** Evaluation results: extend a `RunRecord` with the `MetricsReport`
+    only, never with the individual metric results as well (each also emits an
+    `X-evaluation-metrics` item, so evidence would be duplicated).
 
 ### C10. Resource statement rows (`contracts.StatementRow`)
 
@@ -423,6 +486,43 @@ Contained content is computed from unrounded values. Only
 `standards/perc_2021/rounding.py` and `profile.py` round, and they do so at presentation
 time. `rows_total(rows, variable)` gives the unrounded totals, and categories must sum
 to the total.
+
+**`build_statement` (C5, Gate 2).**
+
+- `by` must include `'category'` (a row never combines categories). Keywords beyond
+  the plan: `domains`, `source_masks`, `product_names`, `contained_units` and
+  `density` (override, same basis rule as `tonnage_grade`).
+- Only code 1-3 cells inside `rpeee.mask` are reported; code 0 never is. Excluded
+  tonnes are in `metadata['excluded_tonnes']`; a NaN there means excluded material
+  without density, and `excluded_tonnes['cells_without_density']` counts those cells.
+- With `rpeee.product_id` set, rows always split by product, named from
+  `rpeee.record['products']` unless `product_names` overrides them (`'product <id>'`
+  otherwise); a reported cell with product `-1` raises.
+- `CONTAINED_UNITS` reads ppm and ppb as mass ratios: `'%'` -> t (factor 0.01),
+  `'g/t'`/`'ppm'` -> g, `'kg/t'` -> kg, `'ppb'` -> mg. Other units need
+  `contained_units`.
+- NaN grade policy: a reported cell with tonnes and a NaN grade raises. A variable
+  estimated in one domain is handled with `domains=` or a second statement.
+- **Non-additive variables are refused.** A variable marked `additive=False` in
+  `block_model.metadata['derived_variables']`, or listed in
+  `block_model.metadata['non_additive_variables']` (both written by
+  `multivariate.PropertyFieldSet.to_block_model`), raises `ValueError`: a
+  tonnage-weighted mean of per-cell ratios is never reported. Such quantities are
+  evaluated per row with `multivariate.aggregate_derived` (recomputed from the
+  aggregated components). Routing through `aggregate_derived` inside the statement was
+  not done: it needs the field set's functions, which the block model does not hold.
+- `diff()` stores its result on `statement.comparison`, so the no-argument
+  `to_evidence()` emits `T1-4.5(vi)` with the change table (or a note that none was
+  compared).
+
+**`format_statement` (C5 profile, Gate 2).** Figures of Inferred rows, and of any total
+that includes Inferred, are qualified ('approximately' unless the CP passes another
+qualifier) and rounded to `inferred_sf`; a total including Inferred is shown only with
+the individual categories. A grand total is added with two or more categories, or with
+several rows of one category when subtotals are off. Contained content is refused
+without its tonnes and grades, and a combined or grand total without each of its
+categories shown; `to_evidence()` records both refusals as notes under `C6.15` and
+`C6.16` (after `C6.19` and `C6.22`).
 
 ### C11. Item ID namespace (`contracts.py`)
 
@@ -462,16 +562,21 @@ not changed silently.
 | `SpacingResult` (B2) | `T1-3.1(vi)` | Whether drill spacing supports continuity |
 | `ExtrapolationReport` (B2) | `C6.7`, `T1-4.2(ii)` | Extrapolated share of Inferred; extrapolation distance |
 | `DomainEnsemble` (B3) | `T1-4.1(v)` | Other geological interpretations and their impact |
-| indicator and panel reports (C1) | `T1-4.4(i)` | Grounds for the confidence categories |
+| indicator and panel reports (C1; `PanelIntervals` reuses it, Gate 2) | `T1-4.4(i)` | Grounds for the confidence categories |
 | `ClassificationResult` (C2) | `T1-4.4(i)` | Grounds for the confidence categories |
-| `RPEEEResult` (C3/C4) | `T1-4.3` | Extraction-prospects section (C3 may refine) |
+| `RPEEEResult` (C3/C4) | `T1-4.3` | Extraction-prospects section (roman refinement deferred, see C8) |
 | statement (C5) | `T1-4.5(v)`, `T1-4.5(vi)` (Gate 1), `T1-4.5(vii)` | Split by source; change since last estimate; tonnage reference point |
 | `wording.check_terms` (C5 profile, Gate 1) | `C6.19` | Words to avoid in the statement |
 | `rounding` (C5 profile, Gate 1) | `C6.22` | Rounding and qualifying reported figures |
+| `profile.format_statement` (C5 profile, Gate 2) | `C6.15`, `C6.16` | Combined categories beside individual figures; contained content with tonnes and grades |
 | multivariate (C7) | `T1-4.2(iii)` | Relations assumed between variables |
 | evaluation (E1, E2, F3) | `X-evaluation-metrics` | No counterpart item |
 
-A report that emits two IDs emits one item per ID, in the order listed. A new report,
+A report that emits two IDs emits one item per ID, in the order listed.
+**(Gate 2)** The bare `multivariate` key covers three classes, each emitting one item:
+`PropertyFieldSet` (kind `method`), `DerivedAggregate` (kind `table`) and
+`CorrelationReport` (kind `diagnostic`). `plotting.figure_evidence` emits `kind=figure`
+items under the first ID of the report shown; it adds no new IDs. A new report,
 or a refinement such as RPEEE roman items, is added to `REPORT_ITEM_IDS` at a wave
 gate. `T1-4.1(i)` (geological model) has no producer; record it as a CP note through
 `RunRecord.add`. `contracts.jsonable` (Gate 1) is the public form of the JSON
@@ -651,19 +756,105 @@ the samples the neighbourhood selects.
   `format(x, 'f')` or the `format_*` helpers. B1 ships no contained-metal helper:
   computing contained metal from unrounded values (C10) is still C5's job.
 
+## Gate 2 additions (Wave 2 integration)
+
+### C1 indicators and panels
+
+- **`ConfidenceIndicators`** always holds the 11 point-support keys `kriging_variance,
+  slope_of_regression, kriging_efficiency, n_samples, n_holes, dist_nearest,
+  dist_nth_hole, local_spacing, sim_cv_panel, domain_probability, domain_entropy`, all
+  NaN where not computable, with the reason in `metadata['provenance'][key]`. Many are
+  all NaN in a given run; consumers use `.available()` or the provenance status.
+  `metadata['support']` is always `'point'`.
+- **Extras.** Block or cell support goes to `block_variance`,
+  `x_panel_kriging_efficiency`, `x_panel_slope_of_regression` and `x_sim_cv_cell`,
+  never to the point keys. `sim_cv_panel` is filled only when a panel is given (the
+  per-cell value is `x_sim_cv_cell`).
+- **`compute_indicators` keywords** beyond the plan: `engine`, `domain`, `nth_hole`
+  (the n of `dist_nth_hole`, which is NaN unless given), `spacing=LocalSpacingOptions(
+  n_holes, plane, point= | hole_xyz=)`, `metric` and `density`.
+- **`n_holes` is NaN on the engine path** (the engine knows no hole ids); hole-count
+  rules need an estimate mapping (for example `run_kriging` diagnostics) or
+  `dist_nth_hole`.
+- **Precedence is per key, engine wins.** A per-cell mix would put two estimators
+  under one key and break the single `estimation_method` that the slope=NaN rule
+  depends on. The loser is recorded in `provenance[key]['also_supplied_by']`, and
+  `provenance[key]['finite_cells_dropped'][source]` counts populated cells where the
+  winner is NaN and the loser finite; a `UserWarning` is issued when it is above zero.
+  For several units pass a list of engines or one pre-scattered mapping.
+- **`target_tonnes` rule** (`PanelScheme`). Candidates are panels roughly equal-sided
+  in metres, reblock `clip(round(m * min(d) / d), 1, n)` for `m = 1..max(n)`; the
+  winner is the candidate whose median tonnage over panels holding material is closest
+  to the target, ties to the smaller panel. Panels are anchored at the grid origin;
+  the resolved reblock and median are recorded in `Panels.metadata`.
+- **Scale and units.** `local_spacing` is about 0.7-0.75 of a square grid spacing for
+  `n_holes=4`. Panel content is in 't x grade unit', not converted. Panel intervals
+  carry only the uncertainty in the realizations (fixed variogram and domains).
+- **Inputs to E2.** `ConfidenceIndicators` feeds `indicator_error_correlation`
+  directly; a raw `PropertyField.diagnostics` dict must first be stripped of its scalar
+  keys and dict extras such as `x_neighborhood`. `PanelIntervals.contains` and
+  `Panels.groups` serve M1 coverage studies.
+
+### C6 figures
+
+- `plot_extrapolation` **requires `mask`** (keyword-only, no default): the mask given
+  to `assess_extrapolation`. This was chosen over storing the mask on
+  `ExtrapolationReport` because it changes only a Wave 2 signature and leaves the B2
+  report, its evidence payload and its tests untouched. For the clause 6.7 figure pass
+  the **Inferred, post-RPEEE mask** to both `assess_extrapolation` and
+  `plot_extrapolation`. The caption prints `metadata['max_distance_extrapolated_m']`
+  (extrapolated cells) next to `report.max_distance` (whole mask).
+- `plot_panel_intervals` reads the level from `panels.level` (as on `PanelIntervals`),
+  then `metadata['level']`. `plot_rpeee` names products from `record['products']`.
+- `CATEGORY_COLORS` stays in `plotting.py`.
+
+### C7 multivariate
+
+- `PropertyFieldSet.to_block_model` writes `metadata['derived_variables']` and
+  `metadata['non_additive_variables']` (sorted, merged), which the statement reads.
+- Each variable is estimated independently (no co-kriging). The variance of a derived
+  variable is NaN by design, because cross-covariances are not modelled, and
+  independent per-variable realizations misstate the uncertainty of derived quantities
+  where variables are correlated. The guide and F2 state this.
+- `condition_gaussian_set` handles one embedding (one unit) per call; a merge is added
+  only if F2 needs several units.
+
+### E2 / F3 notes
+
+- `pool_coverage` also returns a pooled Wilson interval that treats cells as
+  independent; F3 reports the **between-replicate interval** as the headline.
+- `error_by_category`: grade errors are weighted by true tonnes, and the monotonicity
+  check needs explicit `strict` and `absolute`. F3 tests `grade_mae_rel` with
+  `strict=False, absolute=False` and records that choice in RESULTS.md.
+
+### Guide items (Wave 3 must state these)
+
+- The majority filter flips a cell on a single voting neighbour (1 of 1 is more than
+  half).
+- Smoothing and the fallback can assign a category whose rules the cell failed; both
+  are recorded in the transitions.
+- Panel block keys (`block_variance`, `x_panel_*`) weight active nodes equally, while
+  `sim_cv_panel` and `panel_intervals` weight by tonnes (recorded as
+  `block_weighting`); they differ slightly in supersampled contact cells or with
+  variable density.
+- Derived variables have NaN variance, and independent per-variable realizations
+  misstate derived uncertainty where variables are correlated.
+- The constraining shell includes waste; always combine it with a cut-off.
+
 ## Environment notes
 
 - **Baseline suite.** Run
   `~/.venv/2025/bin/python -m pytest gempy_plugins -q -p no:cacheprovider --ignore=gempy_plugins/archive`.
   The Wave 0 tip gave 204 passed, 4 skipped; the stacked Wave 1 tip gave 465 passed,
-  5 skipped; after the Wave 1 integration it gives **476 passed, 5 skipped** (the
-  Wave 2 baseline). Without `--ignore`, collection stops at
+  5 skipped; after the Wave 1 integration it gives 476 passed, 5 skipped (the
+  Wave 2 baseline). The stacked Wave 2 tip gave 756 passed, 5 skipped; after the
+  Wave 2 integration it gives **769 passed, 5 skipped** (the Wave 3 baseline). Without `--ignore`, collection stops at
   `archive/map2gempy/tests/test_map2loop.py` (`ModuleNotFoundError: gempy.core.grid_modules`).
 - **gempy_probability** fails to import in `~/.venv/2025` (arviz 1.x expects a
   different matplotlib). B3 must keep it optional and test the adapter with plain
   arrays.
 
-## Ownership (Wave 1)
+## Ownership (Waves 1 and 2)
 
 | Package | Files |
 |---|---|
@@ -675,6 +866,14 @@ the samples the neighbourhood selects.
 | B2 | `extrapolation.py`, `spacing.py` |
 | B3 | `geological_uncertainty.py` |
 | E1 | `evaluation/{synthetic_truth,drilling}.py` |
+| C1 (Wave 2) | `indicators.py`, `panels.py` |
+| C2 (Wave 2) | `classification.py` |
+| C3 (Wave 2) | `rpeee/{__init__,cutoff,quality_spec,shapes}.py` |
+| C4 (Wave 2) | `rpeee/pit_shell.py` |
+| C5 (Wave 2) | `statement.py`, `standards/perc_2021/profile.py` |
+| C6 (Wave 2) | `plotting.py` |
+| C7 (Wave 2) | `property_estimation/multivariate.py` |
+| E2 (Wave 2) | `evaluation/metrics.py` |
 
 Each package also owns `tests/test_<module>.py`, under `property_estimation/tests/` or
 `wip/resource_reporting/tests/`. Shared files (`__init__.py` exports, README tables,
