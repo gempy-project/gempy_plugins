@@ -7,7 +7,7 @@ Command: `python -m gempy_plugins.wip.resource_reporting.evaluation.run_evaluati
 ## Run
 
 - Configuration: `full`. Full configuration: four regular drilling designs at 2a, a, a/2 and a/4 (a = variogram range) and one clustered design, every design drilled on the same truth seeds (paired). Every number below is an evaluation design choice for this synthetic study, not a recommended value; the classification thresholds are labelled inside each criteria set.
-- Generated (UTC): 2026-12-14T13:57:20+00:00; wall time 271.0 s with 24 worker process(es); replicate time 5185.8 s in total, 149.1 s at most.
+- Generated (UTC): 2026-12-14T14:41:10+00:00; wall time 275.9 s with 24 worker process(es); replicate time 5198.4 s in total, 147.5 s at most.
 - Replicates: 150 of 150 (design x truth seed) completed; 0 failed (listed under Failures).
 - Truth seeds (30): 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029, 1030. Drilling, geology-ensemble and simulation seeds are derived from (truth seed, design, tag) with `numpy.random.SeedSequence`; the estimator basis seed is the truth seed plus 7919.
 - Python 3.13.9 (cpython) on Linux-7.2.11-arch1-1-x86_64-with-glibc2.44. Code actually imported (module `__version__`, git commit of its source tree, `+dirty` when it has uncommitted changes) and the installed package metadata, which can differ with editable installs:
@@ -16,18 +16,18 @@ Command: `python -m gempy_plugins.wip.resource_reporting.evaluation.run_evaluati
 |---|---|---|---|
 | gempy | 2026.2.0a5.dev0+g0a33c4cf3.d20261127 | 1807c972 | 2026.0.4.dev14+gd53032ea8.d20260711 |
 | gempy_engine | 2026.0.4.dev21+gc2ee66be6 | b9e55112 | 2026.0.4.dev21+gc2ee66be6 |
-| gempy_plugins | 2026.2.0a5.dev0+g0a33c4cf3.d20261127 | 681a8a5 | 2023.2.1.dev9+gb9ed47b2b.d20260616 |
+| gempy_plugins | 2026.2.0a5.dev0+g0a33c4cf3.d20261127 | 873757d | 2023.2.1.dev9+gb9ed47b2b.d20260616 |
 | numpy | 2.4.4 | n/a | 2.4.4 |
 | scipy | 1.17.1 | n/a | 1.17.1 |
 | torch | 2.11.0+cu130 | n/a | 2.11.0 |
 
 | design | pattern | spacing | seeds | completed | failed | holes in unit, mean (sd) | samples in unit, mean (sd) | seconds per replicate |
 |---|---|---|---|---|---|---|---|---|
-| 2a | regular | 40 m | 30 | 30 | 0 | 2.0 (0.0) | 12.1 (1.4) | 7.1 (1.1) |
-| a | regular | 20 m | 30 | 30 | 0 | 10.0 (0.0) | 60.2 (7.1) | 8.7 (1.7) |
-| a/2 | regular | 10 m | 30 | 30 | 0 | 40.0 (0.0) | 240.8 (27.0) | 21.0 (3.2) |
-| a/4 | regular | 5 m | 30 | 30 | 0 | 160.0 (0.0) | 962.1 (106.7) | 123.3 (17.8) |
-| clustered | clustered | 24 holes in 4 clusters of radius 8 m | 30 | 30 | 0 | 24.0 (0.0) | 145.0 (16.1) | 12.9 (1.7) |
+| 2a | regular | 40 m | 30 | 30 | 0 | 2.0 (0.0) | 12.1 (1.4) | 7.0 (1.3) |
+| a | regular | 20 m | 30 | 30 | 0 | 10.0 (0.0) | 60.2 (7.1) | 8.5 (1.4) |
+| a/2 | regular | 10 m | 30 | 30 | 0 | 40.0 (0.0) | 240.8 (27.0) | 20.3 (4.2) |
+| a/4 | regular | 5 m | 30 | 30 | 0 | 160.0 (0.0) | 962.1 (106.7) | 125.6 (17.5) |
+| clustered | clustered | 24 holes in 4 clusters of radius 8 m | 30 | 30 | 0 | 24.0 (0.0) | 145.0 (16.1) | 12.0 (1.9) |
 
 ## Settings
 
@@ -271,16 +271,14 @@ Relative error (estimate - reference) / reference, mean (sd) over replicates. Th
 | estimate stair step vs truth stair step | 0.0027 (0.0438) | -0.0019 (0.0267) | 0.0011 (0.0088) | 0.0000 (0.0000) | -0.0033 (0.0706) |
 | estimate stair step vs input formula | 0.0053 (0.0450) | 0.0008 (0.0289) | 0.0037 (0.0101) | 0.0026 (0.0070) | -0.0008 (0.0701) |
 | estimate stair step vs truth mesh | 0.0053 (0.0453) | 0.0007 (0.0290) | 0.0037 (0.0105) | 0.0026 (0.0073) | -0.0008 (0.0701) |
-| estimate supersampled x3 vs truth stair step | 0.0035 (0.0441) | -0.0007 (0.0262) | 0.0005 (0.0088) | -0.0001 (0.0007) | -0.0039 (0.0695) |
-| estimate supersampled x3 vs input formula | 0.0062 (0.0453) | 0.0019 (0.0283) | 0.0031 (0.0101) | 0.0025 (0.0069) | -0.0014 (0.0691) |
-| estimate supersampled x3 vs truth mesh | 0.0062 (0.0455) | 0.0019 (0.0284) | 0.0030 (0.0105) | 0.0025 (0.0072) | -0.0014 (0.0691) |
+| estimate supersampled x3 vs truth stair step | 0.0035 (0.0441) | -0.0007 (0.0262) | 0.0004 (0.0086) | -0.0001 (0.0007) | -0.0039 (0.0695) |
+| estimate supersampled x3 vs input formula | 0.0062 (0.0453) | 0.0019 (0.0283) | 0.0030 (0.0099) | 0.0025 (0.0069) | -0.0014 (0.0691) |
+| estimate supersampled x3 vs truth mesh | 0.0062 (0.0455) | 0.0019 (0.0284) | 0.0030 (0.0103) | 0.0025 (0.0072) | -0.0014 (0.0691) |
 | estimate mesh vs truth stair step | 0.0034 (0.0441) | -0.0007 (0.0263) | 0.0004 (0.0092) | -0.0006 (0.0008) | -0.0051 (0.0696) |
 | estimate mesh vs input formula | 0.0061 (0.0453) | 0.0019 (0.0284) | 0.0030 (0.0101) | 0.0020 (0.0068) | -0.0026 (0.0691) |
 | estimate mesh vs truth mesh | 0.0061 (0.0455) | 0.0019 (0.0284) | 0.0030 (0.0105) | 0.0020 (0.0070) | -0.0026 (0.0691) |
 | tonnes estimate vs truth | 0.0100 (0.0556) | 0.0034 (0.0254) | 0.0017 (0.0101) | 0.0002 (0.0034) | -0.0038 (0.0734) |
 | truth stair step vs truth mesh | 0.0026 (0.0073) | 0.0026 (0.0073) | 0.0026 (0.0073) | 0.0026 (0.0073) | 0.0026 (0.0073) |
-
-Supersampled volumes were refused in 1 replicates (2a: 0, a: 0, a/2: 1, a/4: 0, clustered: 0): The field evaluator disagrees with lith_block in 1 of 3200 cell centres; supersampling is not supported for this model (use supersample=1)
 
 ## M7: grade-tonnage curves against the true curve
 
@@ -340,7 +338,11 @@ Cut-offs [0.5, 1.0, 1.5, 2.0, 3.0] (%; grade >= cut-off; CP-defined for this syn
 
 No replicate failed.
 
-No `gempy_plugins` warning was raised during the replicates.
+Warnings raised by `gempy_plugins` during replicates (count of replicates):
+
+| warning | replicates |
+|---|---|
+| FiniteBasisWarning: Conditioning data pin down a large share of the finite spectral basis; conditional variances are likely too small (increase n_frequencies). | 30 |
 
 ## Caveats
 
