@@ -138,39 +138,6 @@ def _crossings(mesh, corner_values, snap, snapped):
     return lo, hi, np.where(swap, 1-tt, tt), rows[r]
 
 
-def _crossings(mesh, corner_values, snap, snapped):
-    """Strictly crossed edges (lo, hi, t from lo) of tetrahedra with corner values (T, 4).
-
-    Roots within ``snap`` (fraction of the edge) of a vertex first move onto
-    that vertex: ``snapped(tet_rows, local_corners)`` sets those corner values
-    to the level.
-    Returns per crossing the edge code, its tetrahedron and t.
-    """
-    for attempt in range(2):
-        spans = (corner_values.min(axis=1) < 0) & (corner_values.max(axis=1) > 0)
-        rows = np.flatnonzero(spans)
-        f = corner_values[rows][:, LOCAL_EDGES]  # (R, 6, 2)
-        ends = mesh.tets[rows][:, LOCAL_EDGES]
-        crossed = f[..., 0]*f[..., 1] < 0
-        with np.errstate(divide='ignore', invalid='ignore'):
-            t = np.where(crossed, f[..., 0]/(f[..., 0]-f[..., 1]), np.nan)
-        near_a = crossed & (t < snap)
-        near_b = crossed & (t > 1-snap) & ~near_a
-        if attempt or not (near_a.any() or near_b.any()):
-            break  # snapped nodes are on the level: no new near roots
-        r, e = np.nonzero(near_a)
-        snapped(rows[r], LOCAL_EDGES[e, 0])
-        r, e = np.nonzero(near_b)
-        snapped(rows[r], LOCAL_EDGES[e, 1])
-        corner_values = snapped(None, None)
-    r, e = np.nonzero(crossed)
-    a, b = ends[r, e, 0], ends[r, e, 1]
-    tt = t[r, e]
-    swap = a > b
-    lo, hi = np.where(swap, b, a), np.where(swap, a, b)
-    return lo, hi, np.where(swap, 1-tt, tt), rows[r]
-
-
 def cut_field_volumes(nodes, tets, *, fault_values, block_fields, stack_isovalues, fault_stacks, snap=.15):
     """Cut a conforming background tet mesh by every fault, then every horizon per fault block.
 
@@ -255,49 +222,6 @@ def cut_field_volumes(nodes, tets, *, fault_values, block_fields, stack_isovalue
     stack_values[other_stacks] = pair_values[rows].mean(axis=1).T
     return FieldCut(nodes=mesh.xyz, tetrahedra=mesh.tets, blocks=mesh.attributes, block_sides=block_sides,
                     stack_values=stack_values, stats=stats)
-
-
-def _insert_level_points(mesh, lo, hi, t, owner, codes, pair_values, n_blocks, column, level):
-    """Insert one block-level pass's roots; new (vertex, block) values by linear interpolation."""
-    block = mesh.attributes[owner]
-    # Every block whose tetrahedra hold a split edge gets a value set at the new vertex.
-    key = lo*mesh.big + hi
-    split_keys = np.unique(key)
-    edge_codes = mesh.edge_codes()
-    found = np.minimum(np.searchsorted(split_keys, edge_codes), max(len(split_keys)-1, 0))
-    hit = (split_keys[found] == edge_codes) if len(split_keys) else np.zeros_like(edge_codes, bool)
-    r, e = np.nonzero(hit)
-    touching = np.unique(np.stack((edge_codes[r, e], mesh.attributes[r]), axis=1), axis=0)
-    ids, _ = mesh.insert(lo, hi, t)
-    # New (vertex, block) pairs: one per inserted vertex and touching block.
-    point_rows = np.unique(np.stack((ids, key), axis=1), axis=0)
-    edge_of = dict(zip(key.tolist(), zip(lo.tolist(), hi.tolist())))
-    new_pairs = []
-    starts = np.searchsorted(touching[:, 0], point_rows[:, 1], side='left')
-    stops = np.searchsorted(touching[:, 0], point_rows[:, 1], side='right')
-    for (vertex, code), start, stop in zip(point_rows.tolist(), starts, stops):
-        for b in touching[start:stop, 1].tolist():
-            new_pairs.append((vertex, code, b))
-    new_pairs = np.asarray(new_pairs, dtype=np.int64).reshape(-1, 3)
-    ends = np.array([edge_of[c] for c in new_pairs[:, 1].tolist()], dtype=np.int64).reshape(-1, 2)
-    position = mesh.xyz[new_pairs[:, 0]]
-    a, b = mesh.xyz[ends[:, 0]], mesh.xyz[ends[:, 1]]
-    fraction = np.einsum('ij,ij->i', position-a, b-a)/np.einsum('ij,ij->i', b-a, b-a)
-    rows_a = np.searchsorted(codes, ends[:, 0]*n_blocks + new_pairs[:, 2])
-    rows_b = np.searchsorted(codes, ends[:, 1]*n_blocks + new_pairs[:, 2])
-    new_values = (1-fraction)[:, None]*pair_values[rows_a] + fraction[:, None]*pair_values[rows_b]
-    # The cut surface itself is exactly at its level in the blocks that cut it.
-    cut = set(zip(ids.tolist(), block.tolist()))
-    on_level = np.array([(v, bl) in cut for v, bl in new_pairs[:, [0, 2]].tolist()], dtype=bool)
-    new_values[on_level, column] = level
-    new_codes = new_pairs[:, 0]*n_blocks + new_pairs[:, 2]
-    codes = np.concatenate((codes, new_codes))
-    pair_values = np.concatenate((pair_values, new_values))
-    order = np.argsort(codes, kind='stable')
-    codes, pair_values = codes[order], pair_values[order]
-    if len(codes) > 1 and np.any(codes[1:] == codes[:-1]):
-        raise ValueError('duplicate_block_vertex: a vertex received two value sets in one block')
-    return codes, pair_values, len(np.unique(ids))
 
 
 def _insert_level_points(mesh, lo, hi, t, owner, codes, pair_values, n_blocks, column, level):
