@@ -15,10 +15,16 @@ class _ConditioningBlock:
     projected_basis: object
     mean_coefficients: object
     noise_std: object
+    # Unknown-mean (per-component constant feature) terms; None under simple kriging.
+    # ``whitened_ones = W^T 1`` so that ``u = W W^T 1 = C_oo^+ 1`` and ``S = |W^T 1|^2``;
+    # ``kappa = 1 / (1 / unknown_mean_variance + S)``; ``mean_offset = u . (y - m)``.
+    whitened_ones: object = None
+    kappa: float = None
+    mean_offset: float = None
 
 
 class ConditionalGaussianField:
-    """Reusable simple-Gaussian posterior with known constant prior mean.
+    """Reusable Gaussian posterior with a known (simple kriging) or unknown constant mean.
 
     Uses a Matheron update in coefficient space, independently per geological
     component. Solves use float64 and an eigenvalue-truncated pseudoinverse, with
@@ -26,9 +32,65 @@ class ConditionalGaussianField:
     conflicting duplicates and observations outside the finite basis's range.
     Storage depends on observations and features, not grid nodes times observations.
     The source simulator and embedding must remain immutable.
+
+    **Kriging view.** The posterior mean is a linear estimator ``m + lambda(x) . (y - m)``.
+    ``weights``, ``block_moments``, ``kriging_efficiency``, ``slope_of_regression`` and
+    ``diagnostics_for`` expose its weights and support-dependent diagnostics on
+    active-node indices (point support) or groups of them (block support; a group
+    may straddle components, which are independent a priori and a posteriori).
+    Weights for observations in another component are exactly 0.
+
+    **Unknown mean** (``unknown_mean_variance=v``, keyword-only, no default value).
+    Each geological component gets one extra constant feature with prior variance
+    ``v`` (squared property units) around ``mean``, independent of the stationary
+    field and of the other components. With ``C = C_oo + N`` (stationary covariance
+    plus noise, pseudo-inverted as above), ``u = C^+ 1``, ``S = 1 . u`` and
+    ``kappa = 1 / (1/v + S)``, the exact Sherman-Morrison update of simple kriging is
+
+    - weights ``lambda = lambda_SK + kappa (1 - s) u`` with ``s = sum(lambda_SK)``;
+    - variance ``var_SK + kappa (1 - s)**2`` (it includes the mean uncertainty);
+    - ``1 - sum(lambda) = (1 - s) / (1 + v S)`` exactly.
+
+    As ``v`` grows this converges to ordinary kriging (one Lagrange constraint per
+    component) on the same finite covariance; the deviation of the weight sum from 1
+    is the expression above, so it shrinks like ``1 / v`` and depends on the data
+    only through ``s`` and ``S`` (recorded per component as ``mean_information``).
+    The update is applied to the simple-kriging solution, never to an augmented
+    eigendecomposition, so a large ``v`` does not degrade the rank truncation. When
+    ``C_oo`` is rank-deficient the constraint acts within its retained range. A
+    component without observations keeps zero weights, mean ``mean`` and variance
+    ``prior + v``; its draws carry a constant offset with variance ``v``. Draws use a
+    separate random stream for the constant (tag 3), so the stationary coefficients
+    stay seed-matched with the prior.
+
+    **Finite-feature accuracy.** Conditioning is exact for the simulator's finite
+    ``n_features = 2F`` covariance (``simulator.finite_covariance``), which only
+    approximates the target ``GaussianCovariance`` with Monte Carlo error that decays
+    roughly like ``1 / sqrt(F)``. In the reference test (6 by 5 node plane, length scale
+    2, variance 3 so prior sd 1.73, five exact observations 2.5 to 6.7 apart with
+    values spanning 3.5, five basis seeds) the mean absolute error over the nodes
+    against exact kriging with the target covariance was, for the posterior mean
+    (property units) / the posterior variance (relative to the prior variance):
+
+    ======  =====================  ===========================================
+    2F      simple kriging         unknown mean (v=1e8) vs exact ordinary
+    ======  =====================  ===========================================
+    32      0.43 / 0.089           0.43 / 0.094
+    128     0.13 / 0.040           0.13 / 0.044
+    512     0.061 / 0.014          0.061 / 0.015
+    2048    0.038 / 0.0065         0.039 / 0.0071
+    ======  =====================  ===========================================
+
+    With 2F=8192 the maximum error against GSTools ``Simple`` kriging (``gs.Gaussian``
+    with ``len_scale = length_scale * sqrt(pi / 2)``, which equals the target exactly)
+    was 0.04 to 0.08 in the mean and 0.021 to 0.026 of the prior variance over three
+    basis seeds. These are Monte Carlo basis errors, not solver errors; choose
+    ``n_frequencies`` accordingly. See ``test_finite_feature_error_against_target_covariance``
+    and ``test_dense_basis_matches_gstools_simple_kriging``.
     """
 
-    def __init__(self, simulator, observations, values, *, mean=0., noise_variance=0., rank_tolerance=1e-12):
+    def __init__(self, simulator, observations, values, *, mean=0., noise_variance=0., rank_tolerance=1e-12,
+                 unknown_mean_variance=None):
         self.simulator = simulator
         self.embedding = simulator.embedding
         self.torch = torch = simulator.torch
@@ -36,6 +98,13 @@ class ConditionalGaussianField:
             raise ValueError("mean must be a finite scalar")
         if not np.isfinite(rank_tolerance) or not 0 < rank_tolerance < 1:
             raise ValueError("rank_tolerance must lie strictly between zero and one")
+        if unknown_mean_variance is not None:
+            if (isinstance(unknown_mean_variance, (bool, np.bool_)) or not np.isscalar(unknown_mean_variance)
+                    or not np.isfinite(unknown_mean_variance) or unknown_mean_variance <= 0):
+                raise ValueError("unknown_mean_variance must be None or a finite positive scalar "
+                                 "(prior variance of the per-component constant, in squared property units)")
+            unknown_mean_variance = float(unknown_mean_variance)
+        self.unknown_mean_variance = unknown_mean_variance
         self.mean = float(mean)
         basis, coordinates, components = simulator._observation_basis(observations)
         values = np.asarray(values, dtype=float)
@@ -71,18 +140,225 @@ class ConditionalGaussianField:
                 whitener = vectors / torch.sqrt(eigenvalues)
                 projected = whitener.T @ phi
                 mean_coefficients = projected.T @ (whitener.T @ centered)
-                self._blocks[int(component)] = _ConditioningBlock(
-                    indices, phi, whitener, projected, mean_coefficients, torch.sqrt(noise_block))
-                self.diagnostics.append(dict(component=int(component), observations=len(indices),
-                                             exact_observations=int(np.sum(noise[indices] == 0)),
-                                             retained_rank=int(retained.sum()),
-                                             retained_condition_number=float(eigenvalues[-1] / eigenvalues[0]) if len(eigenvalues) else None))
+                block = _ConditioningBlock(indices, phi, whitener, projected, mean_coefficients, torch.sqrt(noise_block))
+                summary = dict(component=int(component), observations=len(indices),
+                               exact_observations=int(np.sum(noise[indices] == 0)),
+                               retained_rank=int(retained.sum()),
+                               retained_condition_number=float(eigenvalues[-1] / eigenvalues[0]) if len(eigenvalues) else None)
+                if unknown_mean_variance is not None:
+                    whitened_ones = whitener.T @ torch.ones(len(indices), dtype=torch.float64, device=simulator.device)
+                    information = float(whitened_ones @ whitened_ones)
+                    block.whitened_ones = whitened_ones
+                    block.kappa = 1. / (1. / unknown_mean_variance + information)
+                    block.mean_offset = float(whitened_ones @ (whitener.T @ centered))
+                    summary['mean_information'] = information
+                self._blocks[int(component)] = block
+                self.diagnostics.append(summary)
+        fingerprint_metadata = dict(basis=simulator.basis_fingerprint, mean=self.mean, rank_tolerance=rank_tolerance)
+        if unknown_mean_variance is not None:
+            fingerprint_metadata['unknown_mean_variance'] = unknown_mean_variance
         self._metadata = dict(method='finite_feature_gaussian_conditioning', mean=self.mean,
                               covariance=asdict(simulator.covariance), basis_fingerprint=simulator.basis_fingerprint,
                               observations=len(values), components=self.diagnostics,
-                              conditioning_fingerprint=fingerprint(
-                                  dict(basis=simulator.basis_fingerprint, mean=self.mean, rank_tolerance=rank_tolerance),
-                                  coordinates, components, values, noise))
+                              conditioning_fingerprint=fingerprint(fingerprint_metadata,
+                                                                   coordinates, components, values, noise),
+                              unknown_mean_variance=unknown_mean_variance, n_features=self.n_features,
+                              estimation_method=self.estimation_method)
+
+    # ------------------------------------------------------------------
+    # kriging view: weights, block moments and C6 diagnostics
+    # ------------------------------------------------------------------
+
+    @property
+    def n_features(self):
+        """Size ``2F`` of the stationary finite-feature basis (the constant feature excluded)."""
+        return 2 * self.simulator.n_frequencies
+
+    @property
+    def estimation_method(self):
+        """C6 ``estimation_method``: which estimator the weights and diagnostics describe."""
+        if self.unknown_mean_variance is None:
+            return 'finite_feature_simple_kriging'
+        return 'finite_feature_unknown_mean_kriging'
+
+    def _row_terms(self, component, phi, *, with_weights=False):
+        """Per-row kriging terms for float64 feature rows ``phi`` (points or block averages) of one component.
+
+        ``q`` are the weights in whitened coordinates: ``lambda = q @ W^T``. The
+        stationary covariance terms follow C6: ``lambda . c_oB = q . p`` and
+        ``lambda^T (C_oo + N) lambda = |q|^2`` because ``W^T (C_oo + N) W = I``.
+        """
+        torch = self.torch
+        prior = (phi ** 2).sum(dim=1)
+        block = self._blocks.get(int(component))
+        terms = dict(prior=prior)
+        if block is None:
+            zeros = torch.zeros_like(prior)
+            extra = 0. if self.unknown_mean_variance is None else self.unknown_mean_variance
+            terms.update(mean=zeros, variance=prior + extra, numerator=zeros, denominator=zeros, weight_sum=zeros,
+                         negative=zeros, absolute=zeros, weights=None, n_samples=0)
+            return terms
+        p = phi @ block.projected_basis.T
+        mean = phi @ block.mean_coefficients
+        variance = prior - (p ** 2).sum(dim=1)
+        q = p
+        if block.whitened_ones is not None:
+            gap = 1. - p @ block.whitened_ones            # 1 - sum of simple-kriging weights
+            q = p + block.kappa * gap[:, None] * block.whitened_ones[None, :]
+            mean = mean + block.kappa * gap * block.mean_offset
+            variance = variance + block.kappa * gap ** 2
+        weights = q @ block.whitener.T
+        terms.update(mean=mean, variance=variance.clamp_min(0), numerator=(q * p).sum(dim=1),
+                     denominator=(q ** 2).sum(dim=1), weight_sum=weights.sum(dim=1),
+                     negative=(-weights).clamp_min(0).sum(dim=1), absolute=weights.abs().sum(dim=1),
+                     weights=weights if with_weights else None, n_samples=len(block.indices))
+        return terms
+
+    def _validate_groups(self, groups):
+        if isinstance(groups, np.ndarray) and groups.ndim == 1 and groups.dtype != object:
+            raise ValueError("groups must be a sequence of active-node index arrays, not one flat array")
+        validated = []
+        for group in groups:
+            group = np.asarray(group)
+            if group.ndim != 1 or not len(group):
+                raise ValueError("Each group must be a non-empty 1-D array of active-node indices")
+            validated.append(self.simulator._validate_indices(group))
+        if not validated:
+            raise ValueError("At least one group is required")
+        return validated
+
+    def _group_terms(self, groups, chunk_size):
+        """Aggregate per-component averaged rows into group-level kriging terms (numpy float64)."""
+        simulator, torch = self.simulator, self.torch
+        chunk_size = positive_integer(chunk_size, 'chunk_size')
+        groups = self._validate_groups(groups)
+        sizes = np.array([len(group) for group in groups])
+        members = np.concatenate(groups)
+        owner = np.repeat(np.arange(len(groups)), sizes)
+        pairs, inverse = np.unique(np.column_stack([owner, simulator._component_ids[members]]), axis=0,
+                                   return_inverse=True)
+        inverse = np.asarray(inverse).ravel()
+        counts = np.bincount(inverse, minlength=len(pairs))
+        share = counts / sizes[pairs[:, 0]]
+        keys = ('mean', 'variance', 'prior', 'numerator', 'denominator', 'weight_sum', 'negative', 'absolute')
+        totals = {key: np.zeros(len(groups)) for key in keys}
+        with torch.no_grad():
+            sums = torch.zeros((len(pairs), self.n_features), dtype=torch.float64, device=simulator.device)
+            for start in range(0, len(members), chunk_size):
+                rows = torch.as_tensor(inverse[start:start + chunk_size], device=simulator.device)
+                sums.index_add_(0, rows, simulator._basis(members[start:start + chunk_size]).to(torch.float64))
+            averages = sums / torch.as_tensor(counts, dtype=torch.float64, device=simulator.device)[:, None]
+            for component in np.unique(pairs[:, 1]):
+                selected = np.flatnonzero(pairs[:, 1] == component)
+                for start in range(0, len(selected), chunk_size):
+                    chosen = selected[start:start + chunk_size]
+                    terms = self._row_terms(component, averages[torch.as_tensor(chosen, device=simulator.device)])
+                    w = share[chosen]
+                    target = pairs[chosen, 0]
+                    for key, power in (('mean', 1), ('weight_sum', 1), ('negative', 1), ('absolute', 1),
+                                       ('variance', 2), ('prior', 2), ('numerator', 2), ('denominator', 2)):
+                        np.add.at(totals[key], target, w ** power * terms[key].cpu().numpy())
+        totals['mean'] += self.mean
+        return totals
+
+    def weights(self, nodes, *, chunk_size=8192):
+        """Kriging weights ``(len(nodes), n_observations)``, columns in observation input order.
+
+        The posterior mean at node ``x`` is ``mean + weights[x] @ (values - mean)``.
+        Observations in another geological component get exactly 0.
+        """
+        simulator, torch = self.simulator, self.torch
+        chunk_size = positive_integer(chunk_size, 'chunk_size')
+        nodes = simulator._validate_indices(nodes)
+        result = np.zeros((len(nodes), len(self.observation_values)))
+        components = simulator._component_ids[nodes]
+        with torch.no_grad():
+            for component, block in self._blocks.items():
+                rows = np.flatnonzero(components == component)
+                for start in range(0, len(rows), chunk_size):
+                    chosen = rows[start:start + chunk_size]
+                    phi = simulator._basis(nodes[chosen]).to(torch.float64)
+                    weights = self._row_terms(component, phi, with_weights=True)['weights']
+                    result[np.ix_(chosen, block.indices)] = weights.cpu().numpy()
+        return result
+
+    def block_moments(self, groups, *, chunk_size=8192):
+        """Posterior mean and variance of the average over each group of active nodes.
+
+        ``groups`` is a sequence of active-node index arrays; a group may straddle
+        components (each contributes with its share ``n_c / n``). The variance is
+        the block (panel) estimation variance, excluding measurement error, and
+        includes the mean uncertainty when ``unknown_mean_variance`` is set.
+        Returns ``(mean, variance)``, each ``(n_groups,)``.
+        """
+        totals = self._group_terms(groups, chunk_size)
+        return totals['mean'], totals['variance']
+
+    def kriging_efficiency(self, groups):
+        """``(prior block variance - block variance) / prior block variance`` per group (C6).
+
+        The prior block variance is that of the stationary field only (constant
+        feature excluded), ``sum_c w_c**2 |phi_Bc|**2``. It can be negative under an
+        unknown mean with poor data; NaN where the prior block variance is 0.
+        """
+        return self._efficiency(self._group_terms(groups, 8192))
+
+    def slope_of_regression(self, groups):
+        """``(lambda . c_oB) / (lambda^T (C_oo + N) lambda)`` per group (C6 frozen rule).
+
+        NaN under simple kriging (identically 1 there, so not informative) and
+        where the denominator is 0 (no observations reach the group).
+        """
+        return self._slope(self._group_terms(groups, 8192))
+
+    @staticmethod
+    def _efficiency(totals):
+        prior = totals['prior']
+        with np.errstate(divide='ignore', invalid='ignore'):
+            return np.where(prior > 0, (prior - totals['variance']) / np.where(prior > 0, prior, 1.), np.nan)
+
+    def _slope(self, totals):
+        denominator = totals['denominator']
+        if self.unknown_mean_variance is None:
+            return np.full(len(denominator), np.nan)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            return np.where(denominator > 0, totals['numerator'] / np.where(denominator > 0, denominator, 1.), np.nan)
+
+    def diagnostics_for(self, nodes, *, chunk_size=8192):
+        """C6 point-support diagnostics at active nodes, shaped ``(len(nodes),)``.
+
+        Per-node keys: ``kriging_variance``, ``kriging_efficiency``,
+        ``slope_of_regression`` (NaN under simple kriging), ``sum_of_weights``,
+        ``negative_weight_fraction`` (NaN without weights), ``n_samples`` (every
+        observation in the node's component; no weight threshold) and ``n_holes``
+        (NaN: hole ids are not known to the engine). Metadata keys:
+        ``estimation_method``, ``support='point'`` and ``n_features``.
+        """
+        simulator, torch = self.simulator, self.torch
+        chunk_size = positive_integer(chunk_size, 'chunk_size')
+        nodes = simulator._validate_indices(nodes)
+        keys = ('mean', 'variance', 'prior', 'numerator', 'denominator', 'weight_sum', 'negative', 'absolute')
+        totals = {key: np.zeros(len(nodes)) for key in keys}
+        n_samples = np.zeros(len(nodes))
+        components = simulator._component_ids[nodes]
+        with torch.no_grad():
+            for component in np.unique(components):
+                rows = np.flatnonzero(components == component)
+                for start in range(0, len(rows), chunk_size):
+                    chosen = rows[start:start + chunk_size]
+                    terms = self._row_terms(component, simulator._basis(nodes[chosen]).to(torch.float64))
+                    for key in keys:
+                        totals[key][chosen] = terms[key].cpu().numpy()
+                    n_samples[chosen] = terms['n_samples']
+        with np.errstate(divide='ignore', invalid='ignore'):
+            negative_fraction = np.where(totals['absolute'] > 0,
+                                         totals['negative'] / np.where(totals['absolute'] > 0, totals['absolute'], 1.),
+                                         np.nan)
+        return dict(kriging_variance=totals['variance'], kriging_efficiency=self._efficiency(totals),
+                    slope_of_regression=self._slope(totals), sum_of_weights=totals['weight_sum'],
+                    negative_weight_fraction=negative_fraction, n_samples=n_samples,
+                    n_holes=np.full(len(nodes), np.nan), estimation_method=self.estimation_method,
+                    support='point', n_features=self.n_features)
 
     def _coefficients(self, seed, component, first, stop):
         simulator, torch = self.simulator, self.torch
@@ -103,6 +379,38 @@ class ConditionalGaussianField:
         coefficients += (residual @ block.whitener) @ block.projected_basis
         return coefficients.to(simulator.dtype)
 
+    def _unknown_mean_coefficients(self, seed, component, first, stop):
+        """Matheron update with the per-component constant feature (``unknown_mean_variance`` set).
+
+        Returns ``(coefficients (R, 2F), offsets (R,))`` in the simulator dtype, the
+        offsets being the constant feature's contribution ``sqrt(v) c``. With
+        ``z = W^T r`` and ``z' = z - kappa (z . W^T 1) W^T 1`` (so that ``W z' = K^+ r``,
+        ``K = C_oo + N + v 1 1^T``), the update is ``da = P^T z'`` and
+        ``d(offset) = v (W^T 1) . z'``.
+        """
+        simulator, torch = self.simulator, self.torch
+        variance = self.unknown_mean_variance
+        coefficients = simulator._draw_coefficients(seed, component, first, stop).to(torch.float64)
+        offsets = np.array([
+            np.random.default_rng(np.random.SeedSequence([seed, component, realization, 3])).normal()
+            for realization in range(first, stop)
+        ])
+        offsets = torch.as_tensor(offsets * np.sqrt(variance), dtype=torch.float64, device=simulator.device)
+        block = self._blocks.get(component)
+        if block is not None:
+            noise = np.stack([
+                np.random.default_rng(np.random.SeedSequence([seed, component, realization, 1])).normal(size=len(block.indices))
+                for realization in range(first, stop)
+            ])
+            noise = torch.as_tensor(noise, dtype=torch.float64, device=simulator.device) * block.noise_std
+            index = torch.as_tensor(block.indices, device=simulator.device)
+            residual = self._centered[index] - coefficients @ block.basis.T - offsets[:, None] - noise
+            z = residual @ block.whitener
+            z = z - block.kappa * (z @ block.whitened_ones)[:, None] * block.whitened_ones[None, :]
+            coefficients = coefficients + z @ block.projected_basis
+            offsets = offsets + variance * (z @ block.whitened_ones)
+        return coefficients.to(simulator.dtype), offsets.to(simulator.dtype)
+
     def iter_simulate(self, *, realizations=1, seed=0, point_chunk_size=8192,
                       realization_batch_size=16, output_device='cpu'):
         """Yield grid and observation draws; mean/noise are fixed at preparation."""
@@ -119,15 +427,20 @@ class ConditionalGaussianField:
             observed = torch.empty((stop - first, len(self.observation_values)), dtype=simulator.dtype, device=output_device)
             with torch.no_grad():
                 for component, nodes in components:
-                    coefficients = self._coefficients(seed, component, first, stop)
+                    if self.unknown_mean_variance is None:
+                        coefficients = self._coefficients(seed, component, first, stop)
+                        shift = self.mean
+                    else:
+                        coefficients, offsets = self._unknown_mean_coefficients(seed, component, first, stop)
+                        shift = offsets[:, None] + self.mean
                     for start in range(0, len(nodes), point_chunk_size):
                         indices = nodes[start:start + point_chunk_size]
-                        chunk = coefficients @ simulator._basis(indices).T + self.mean
+                        chunk = coefficients @ simulator._basis(indices).T + shift
                         index = torch.as_tensor(indices, device=values.device)
                         values[:, index] = chunk.to(values.device)
                     if component in self._blocks:
                         block = self._blocks[component]
-                        chunk = coefficients @ block.basis.to(simulator.dtype).T + self.mean
+                        chunk = coefficients @ block.basis.to(simulator.dtype).T + shift
                         index = torch.as_tensor(block.indices, device=observed.device)
                         observed[:, index] = chunk.to(observed.device)
             yield ConditionalGaussianRealizations(values, self.embedding, first,
@@ -153,6 +466,7 @@ class ConditionalGaussianField:
 
         Variance excludes measurement error. Positive-noise observations retain
         uncertainty; exact observations have zero variance to numerical precision.
+        With ``unknown_mean_variance`` set the variance includes the mean uncertainty.
         """
         point_chunk_size = positive_integer(point_chunk_size, 'point_chunk_size')
         simulator, torch = self.simulator, self.torch
@@ -169,7 +483,14 @@ class ConditionalGaussianField:
                     var = (basis ** 2).sum(dim=1)
                     if block is not None:
                         mu += basis @ block.mean_coefficients
-                        var -= ((basis @ block.projected_basis.T) ** 2).sum(dim=1)
+                        projected = basis @ block.projected_basis.T
+                        var -= (projected ** 2).sum(dim=1)
+                        if block.whitened_ones is not None:
+                            gap = 1. - projected @ block.whitened_ones
+                            mu += block.kappa * gap * block.mean_offset
+                            var += block.kappa * gap ** 2
+                    elif self.unknown_mean_variance is not None:
+                        var += self.unknown_mean_variance
                     index = torch.as_tensor(indices, device=mean.device)
                     mean[index] = mu.to(device=mean.device, dtype=mean.dtype)
                     variance[index] = var.clamp_min(0).to(device=variance.device, dtype=variance.dtype)
