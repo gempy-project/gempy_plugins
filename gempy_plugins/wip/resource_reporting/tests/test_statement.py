@@ -364,3 +364,13 @@ def test_threshold_like_arguments_are_required():
     parameters = inspect.signature(build_statement).parameters
     for name in ('reference_point', 'density_basis', 'variables'):
         assert parameters[name].default is inspect.Parameter.empty
+
+
+def test_missing_density_outside_the_reported_domains_is_not_an_error():
+    bm = hand_model()
+    bm.set_density({(1, 0): 2.0, (3, 0): 2.5}, basis='dry')             # (2,0), not reported here, has no density
+    statement = build_statement(bm, *hand_inputs(), {'cu': '%'}, reference_point='in situ', density_basis='dry',
+                                by=('category', 'domain'), domains={'upper': (1, 0)})
+    assert [(r.category, r.domain, r.tonnes) for r in statement.rows] == [(Category.MEASURED, 'upper', 320.)]
+    assert math.isnan(statement.metadata['excluded_tonnes']['outside_domains'])   # unknown, not hidden
+    json.dumps([e.to_dict() for e in statement.to_evidence()])

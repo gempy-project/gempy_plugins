@@ -202,7 +202,7 @@ class StatementDiff:
         against = f"'{label}'" if label else 'the previous estimate'
         return [EvidenceItem(
             REPORT_ITEM_IDS['statement'][1], EvidenceKind.TABLE,
-            f"Unrounded change against {against}: total tonnes {change:+,.0f} t{share}.",
+            f"Change against {against}: total tonnes {change:+,.0f} t{share}.",
             dict(metadata=self.metadata, total=self.total.to_dict(), categories=[c.to_dict() for c in self.categories],
                  rows=[r.to_dict() for r in self.rows]),
         )]
@@ -460,7 +460,7 @@ def build_statement(block_model: 'BlockModel', classification: ClassificationRes
     union = tuple(k for group in groups.values() for k in group)
     tonnes_union = cell_tonnes(block_model, domain=union, density=density) if union else np.zeros(n_cells)
     tonnes_all = cell_tonnes(block_model, density=density)
-    bad = reported & ~np.isfinite(tonnes_all)
+    bad = reported & ~np.isfinite(tonnes_union)
     if bad.any():
         raise ValueError(f"{int(bad.sum())} reported cells have a positive volume fraction and no density; "
                          f"set the density there (missing density is never hidden)")

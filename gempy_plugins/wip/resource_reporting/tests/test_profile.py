@@ -157,3 +157,10 @@ def test_evidence_items_and_markdown():
 def test_accepts_plain_rows():
     rows = [make_row('measured', 1_240_000., 1.0)]
     assert format_statement(rows, sf=2).rows == [('Measured', '1.2 Mt', '1.0 %', '12 kt')]
+
+
+def test_flagged_reference_point_is_reported_once():
+    rows = [StatementRow(**{**make_row('measured', 1e6, 1.0).to_dict(), 'reference_point': 'ore pad'})]
+    formatted = format_statement(rows, sf=2)
+    assert [(f['where'], f['term']) for f in formatted.term_flags] == [('reference_point', 'ore')]
+    assert formatted.to_evidence()[0].payload['flags'][0]['text'] == 'ore pad'

@@ -18,8 +18,9 @@ What it does:
 * Refuses (``ValueError``) to present contained content without the matching tonnes
   and grades (clause 6.16 of the standard, our reading), and totals that combine
   categories whose individual figures are not shown alongside (clause 6.15).
-* Runs ``wording.check_terms`` on every free-text string of the table (labels,
-  reference point, notes) and returns the flags; it never rewrites text.
+* Runs ``wording.check_terms`` once on every free-text string the user supplies or
+  the rows carry (CP notes, reference point, qualifier, variable, domain and product
+  labels) and returns the flags; it never rewrites text.
 
 Evidence: ``FormattedStatement.to_evidence()`` emits ``C6.19`` (wording check) then
 ``C6.22`` (rounding and qualification).
@@ -292,8 +293,10 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
         generated.append(SUM_NOTE)
     all_notes = generated + [str(n) for n in notes]
 
-    texts = [('note', n) for n in all_notes]
-    texts += [('reference_point', statement.reference_point or '')]
+    # Free text supplied by the user or carried by the rows; the generated notes around it are fixed wording.
+    texts = [('note', str(n)) for n in notes]
+    texts += [('reference_point', statement.reference_point or ''), ('qualifier', qualifier.strip())]
+    texts += [('variable', v) for v in variables]
     texts += [('domain', d) for d in dict.fromkeys(r.domain for r in statement.rows)]
     texts += [('product', p) for p in dict.fromkeys(r.product for r in statement.rows) if p is not None]
     flags = [dict(where=where, text=text, term=f.term, start=f.start, end=f.end, message=f.message)
