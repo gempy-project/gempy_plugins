@@ -1,4 +1,4 @@
-"""Tonnage and grade summaries (Wave 0 stub; owner: A4).
+"""Tonnage and grade summaries (owner: A4).
 
 Contract (frozen in Wave 0, see DESIGN.md "Per-cell tonnes"):
 
@@ -14,6 +14,7 @@ Contract (frozen in Wave 0, see DESIGN.md "Per-cell tonnes"):
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Union
 
@@ -58,7 +59,23 @@ class TonnageGrade:
     metadata: dict = field(default_factory=dict)
 
     def to_evidence(self) -> List['EvidenceItem']:
-        raise NotImplementedError("Wave 1 (A4)")
+        """``T1-4.2(ii)`` (tonnage-weighted grade method and result), then ``T1-3.7(i)`` (density)."""
+        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+
+        method_id, density_id = REPORT_ITEM_IDS['tonnage.TonnageGrade']
+        units = self.metadata.get('units', {})
+        return [
+            EvidenceItem(method_id, EvidenceKind.TABLE,
+                         f"Tonnes and tonnage-weighted grades of {self.metadata.get('n_cells', 'the')} selected cells "
+                         f"({', '.join(self.grade) or 'no grade variables'}).",
+                         dict(volume_m3=self.volume, tonnes=self.tonnes, grade=dict(self.grade),
+                              content=dict(self.content), units=units, weighting='tonnes',
+                              domain=self.metadata.get('domain'),
+                              tonnes_without_grade=self.metadata.get('tonnes_without_grade', {}))),
+            EvidenceItem(density_id, EvidenceKind.PARAMETER,
+                         f"Tonnes computed from cell volume, volume fraction and {self.density_basis} density.",
+                         dict(density_basis=self.density_basis, density=self.metadata.get('density', {}))),
+        ]
 
 
 @dataclass
@@ -71,18 +88,140 @@ class GradeTonnageCurve:
     metadata: dict = field(default_factory=dict)
 
     def to_evidence(self) -> List['EvidenceItem']:
-        raise NotImplementedError("Wave 1 (A4)")
+        """``T1-4.3(i)``: the grade-tonnage table (per-cut-off mean and range over realizations)."""
+        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+
+        payload = dict(variable=self.variable, source=self.source, cutoffs=np.asarray(self.cutoffs),
+                       cutoff_rule=self.metadata.get('cutoff_rule'), unit=self.metadata.get('unit'),
+                       density_basis=self.metadata.get('density_basis'), domain=self.metadata.get('domain'))
+        if self.source == 'realizations':
+            tonnes, grade = np.asarray(self.tonnes, dtype=float), np.asarray(self.grade, dtype=float)
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', RuntimeWarning)  # all-NaN columns give NaN
+                payload.update(n_realizations=int(tonnes.shape[0]),
+                               tonnes_mean=np.nanmean(tonnes, axis=0), tonnes_min=np.nanmin(tonnes, axis=0),
+                               tonnes_max=np.nanmax(tonnes, axis=0), grade_mean=np.nanmean(grade, axis=0),
+                               grade_min=np.nanmin(grade, axis=0), grade_max=np.nanmax(grade, axis=0))
+            summary = (f"Grade-tonnage curve of {self.variable} over {tonnes.shape[0]} realizations "
+                       f"at {len(self.cutoffs)} cut-offs.")
+        else:
+            payload.update(tonnes=np.asarray(self.tonnes), grade=np.asarray(self.grade),
+                           note=self.metadata.get('note'))
+            summary = (f"Grade-tonnage curve of {self.variable} from the estimate at {len(self.cutoffs)} cut-offs "
+                       f"(an estimate is smoothed).")
+        return [EvidenceItem(REPORT_ITEM_IDS['tonnage.GradeTonnageCurve'][0], EvidenceKind.TABLE, summary, payload)]
 
 
 def tonnage_grade(block_model: 'BlockModel', mask: np.ndarray, grade: Union[str, Sequence[str]], *,
                   domain: Optional[Union['DomainKey', 'DomainGroup']] = None,
                   density: Optional[Union[float, np.ndarray]] = None) -> TonnageGrade:
-    """Tonnes and tonnage-weighted grades of the cells in ``mask`` (bool ``(n_cells,)``)."""
-    raise NotImplementedError("Wave 1 (A4)")
+    """Tonnes and tonnage-weighted grades of the cells in ``mask`` (bool ``(n_cells,)``).
+
+    * Tonnes per cell come from ``cell_tonnes(block_model, domain=, density=)``; total
+      tonnes and volume are plain sums, so a NaN density inside the selection gives
+      NaN tonnes (never hidden).
+    * ``grade[v] = sum(t_i g_i) / sum(t_i)`` over selected cells with positive
+      tonnes and a finite grade; ``content[v] = sum(t_i g_i)`` (grade units x t).
+      Tonnes of selected cells whose grade is NaN are reported in
+      ``metadata['tonnes_without_grade'][v]`` and are not in ``content``.
+    * ``density_basis`` is ``block_model.density_basis``; without one a
+      ``ValueError`` is raised (no default basis), also when ``density`` is passed.
+    * Grade units are read from ``block_model.metadata['units']`` (``None`` if absent).
+    """
+    if block_model.density_basis is None:
+        raise ValueError("density basis is unknown: call BlockModel.set_density(..., basis='dry'|'wet') "
+                         "(there is no default basis)")
+    mask = _cell_mask(block_model, mask)
+    variables = [grade] if isinstance(grade, str) else list(grade)
+    tonnes_all = cell_tonnes(block_model, domain=domain, density=density)
+    fraction = block_model.domain_volume_fraction(domain)
+    tonnes = tonnes_all[mask]
+    total_tonnes = float(np.sum(tonnes))
+    volume = float(block_model.cell_volume * np.sum(fraction[mask]))
+    grades, content, without = {}, {}, {}
+    for variable in variables:
+        values = _field(block_model, variable)[mask]
+        carries = tonnes > 0
+        graded = carries & np.isfinite(values)
+        ungraded = carries & ~np.isfinite(values)
+        without[variable] = float(np.sum(tonnes[ungraded]))
+        weight = float(np.sum(tonnes[graded]))
+        content[variable] = float(np.sum(tonnes[graded] * values[graded]))
+        grades[variable] = content[variable] / weight if weight > 0 else float('nan')
+    units = block_model.metadata.get('units', {})
+    metadata = dict(n_cells=int(mask.sum()), domain=_domain_record(domain), weighting='tonnes',
+                    units={v: units.get(v) for v in variables}, tonnes_without_grade=without,
+                    density=dict(origin='argument' if density is not None else 'block_model',
+                                 block_model=block_model.metadata.get('density', {})))
+    return TonnageGrade(volume=volume, tonnes=total_tonnes, grade=grades, content=content,
+                        density_basis=block_model.density_basis, metadata=metadata)
 
 
 def grade_tonnage_curve(block_model: 'BlockModel', mask: np.ndarray, grade: str, cutoffs: Sequence[float], *,
                         realizations: Optional['PropertyRealizations'] = None,
                         domain: Optional[Union['DomainKey', 'DomainGroup']] = None) -> GradeTonnageCurve:
-    """Tonnes and grade above each cut-off, from ``block_model.fields[grade]`` or ``realizations``."""
-    raise NotImplementedError("Wave 1 (A4)")
+    """Tonnes and grade above each cut-off, from ``block_model.fields[grade]`` or ``realizations``.
+
+    A cell counts at cut-off ``c`` when its grade is finite and ``>= c``. Tonnes are
+    ``cell_tonnes(block_model, domain=)`` (``block_model.density`` is required).
+    With ``realizations`` (``values`` ``(n_real, n_cells)``) every realization gives
+    one curve, so ``tonnes``/``grade`` are ``(n_real, k)`` and ``source='realizations'``;
+    otherwise the curve is from the estimate (``source='estimate'``), which is
+    smoothed and overstates tonnes above high cut-offs relative to selective units.
+    The grade above a cut-off with no tonnes is NaN.
+    """
+    mask = _cell_mask(block_model, mask)
+    cutoffs = np.asarray(cutoffs, dtype=float)
+    if cutoffs.ndim != 1 or cutoffs.size == 0 or not np.all(np.isfinite(cutoffs)):
+        raise ValueError("cutoffs must be a non-empty 1-D sequence of finite values (no default cut-offs)")
+    tonnes = cell_tonnes(block_model, domain=domain)
+    if realizations is None:
+        values = _field(block_model, grade)[None, :]
+        source = 'estimate'
+    else:
+        values = np.asarray(realizations.values, dtype=float)
+        if values.ndim != 2 or values.shape[1] != block_model.n_cells:
+            raise ValueError(f"realizations.values has shape {values.shape}; expected (n_real, {block_model.n_cells})")
+        source = 'realizations'
+    t_out = np.zeros((len(values), len(cutoffs)))
+    g_out = np.full((len(values), len(cutoffs)), np.nan)
+    for r, row in enumerate(values):
+        for k, cutoff in enumerate(cutoffs):
+            with np.errstate(invalid='ignore'):
+                selected = mask & np.isfinite(row) & (row >= cutoff) & (tonnes != 0)
+            t = tonnes[selected]
+            t_out[r, k] = np.sum(t)
+            if t_out[r, k] > 0:
+                g_out[r, k] = np.sum(t * row[selected]) / t_out[r, k]
+    units = block_model.metadata.get('units', {})
+    metadata = dict(cutoff_rule='grade >= cutoff', weighting='tonnes', unit=units.get(grade),
+                    density_basis=block_model.density_basis, domain=_domain_record(domain), n_cells=int(mask.sum()))
+    if source == 'estimate':
+        metadata['note'] = 'curve from a smoothed estimate, not from simulated selective units'
+        t_out, g_out = t_out[0], g_out[0]
+    else:
+        metadata.update(n_realizations=int(len(values)), seeds=np.asarray(realizations.seeds).tolist(),
+                        realization_name=getattr(realizations, 'name', None))
+    return GradeTonnageCurve(cutoffs=cutoffs, tonnes=t_out, grade=g_out, variable=grade, source=source,
+                             metadata=metadata)
+
+
+def _cell_mask(block_model: 'BlockModel', mask) -> np.ndarray:
+    mask = np.asarray(mask)
+    if mask.dtype != bool or mask.size != block_model.n_cells:
+        raise ValueError(f"mask must be a boolean array with {block_model.n_cells} cells")
+    return mask.reshape(-1)
+
+
+def _field(block_model: 'BlockModel', name: str) -> np.ndarray:
+    if name not in block_model.fields:
+        raise KeyError(f"BlockModel has no field {name!r}; fields: {sorted(block_model.fields)}")
+    return np.asarray(block_model.fields[name], dtype=float).reshape(-1)
+
+
+def _domain_record(domain):
+    if domain is None:
+        return 'all'
+    keys = list(domain) if len(domain) and isinstance(domain[0], tuple) else [domain]
+    return [[int(k[0]), int(k[1])] for k in keys]
+
