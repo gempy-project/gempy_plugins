@@ -42,8 +42,12 @@ def test_swath_means_per_slice():
     assert result.metadata['weighting'] == 'volume' and result.metadata['sample_weighting'] == 'equal'
     weighted = swath(model, samples, 'cu', axis=0, width=20., sample_weights=np.array([3., 1., 1., 1.]))
     assert weighted.sample_mean[0] == pytest.approx(1.5)
+    assert result.metadata['n_cells_missing_density'] == 0
     model.set_density(np.array([1., 3., 1., 1.]), basis='dry')
     assert swath(model, samples, 'cu', axis=0, width=20.).estimate_mean[0] == pytest.approx(1.75)
+    model.set_density(np.array([1., np.nan, 1., 1.]), basis='dry')    # one cell without density
+    missing = swath(model, samples, 'cu', axis=0, width=20.)
+    assert missing.metadata['n_cells_missing_density'] == 1 and missing.estimate_mean[0] == pytest.approx(1.)
     with pytest.raises(ValueError, match='width'):
         swath(model, samples, 'cu', axis=0, width=0.)
 
@@ -59,10 +63,12 @@ def test_cross_validate_leaves_out_one_whole_hole():
     samples, hole_id = _holes()
     samples.hole_id = hole_id                          # C1 field set after construction until A1 lands
     samples.lith_id = np.ones(12, dtype=int)
+    samples.domain_method = 'nearest_cell'
     seen = []
 
     def nearest_other(training, query):
         seen.append((set(training.hole_id.tolist()), len(training.lith_id), query.copy()))
+        assert training.domain_method == 'nearest_cell'
         assert len(training.values) == len(training.hole_id)
         distance = np.linalg.norm(query[:, None, :] - training.xyz[None, :, :], axis=-1)
         return training.values[np.argmin(distance, axis=1)], np.full(len(query), 4.)

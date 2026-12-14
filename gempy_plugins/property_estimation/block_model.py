@@ -73,8 +73,11 @@ class BlockModel:
         fields: variable name -> ``(n_cells,)`` float (property units).
         density: ``(n_cells,)`` float t/m3, or ``None`` until ``set_density``.
         density_basis: ``'dry'``/``'wet'`` once density is set.
-        masks: name -> ``(n_cells,)`` bool (e.g. ``'topography'``, ``'licence'``).
+        masks: name -> ``(n_cells,)`` bool (e.g. ``'above_topography'``, ``'licence'``).
         metadata: JSON-friendly provenance (supersample, model name ...).
+        domain_density: DomainKey -> t/m3 when density was set from a per-domain mapping
+            (``set_density``), else ``None``. ``tonnage.cell_tonnes`` then weights each
+            requested key's fraction by its own density.
     """
     extent: Tuple[float, float, float, float, float, float]
     resolution: Tuple[int, int, int]
@@ -88,6 +91,7 @@ class BlockModel:
     density_basis: Optional[str] = None
     masks: Dict[str, np.ndarray] = field(default_factory=dict)
     metadata: dict = field(default_factory=dict)
+    domain_density: Optional[Dict['DomainKey', float]] = None
 
     @property
     def n_cells(self) -> int:
@@ -169,23 +173,32 @@ class BlockModel:
                    cell_volume=float(np.prod(spacing)), lith=lith, fault=fault, volume_fraction=volume_fraction,
                    masks=masks, metadata=metadata)
 
-    def add_field(self, name: str, values: np.ndarray) -> None:
-        """Store a field given flat ``(n_cells,)`` or ``resolution``-shaped values (stored flat)."""
+    def add_field(self, name: str, values: np.ndarray, *, unit: Optional[str] = None) -> None:
+        """Store a field given flat ``(n_cells,)`` or ``resolution``-shaped values (stored flat).
+
+        ``unit`` (e.g. ``'g/t'``) is written to ``metadata['units'][name]``; ``None``
+        leaves any unit already recorded for ``name`` unchanged.
+        """
         if not isinstance(name, str) or not name:
             raise ValueError("field name must be a non-empty string")
         self.fields[name] = self._flat(values, name)
+        if unit is not None:
+            self.metadata.setdefault('units', {})[name] = str(unit)
 
-    def add_property_field(self, field_: 'PropertyField', name: Optional[str] = None) -> None:
+    def add_property_field(self, field_: 'PropertyField', name: Optional[str] = None, *,
+                           unit: Optional[str] = None) -> None:
         """Store ``field_.values`` (and its C6 diagnostics, prefixed ``'<name>:'``) under ``name or field_.name``.
 
         Per-cell diagnostics (arrays with ``n_cells`` values) become fields
         ``'<name>:<key>'``; scalar (metadata) diagnostics go to
         ``metadata['field_metadata'][name]``, together with the field's ``domain_keys``.
+        Engine diagnostics over active nodes must be scattered to ``n_cells`` first
+        (``scatter_active_nodes``). ``unit`` is the unit of the values (see ``add_field``).
         """
         name = name or getattr(field_, 'name', None)
         if not name:
             raise ValueError("a name is required: pass name= or set PropertyField.name")
-        self.add_field(name, field_.values)
+        self.add_field(name, field_.values, unit=unit)
         scalars = {}
         for key, value in (field_.diagnostics or {}).items():
             if np.ndim(value) == 0:
@@ -199,13 +212,15 @@ class BlockModel:
     def set_density(self, density: Union[float, np.ndarray, Mapping['DomainKey', float]], *, basis: str) -> None:
         """Set density in t/m3 (scalar, per-cell array or per-domain mapping); ``basis`` is required.
 
-        ``basis`` is ``'dry'`` or ``'wet'``. A mapping ``{DomainKey: density}`` gives
-        each cell the volume-weighted mean ``sum_k f_k rho_k / sum_k f_k`` of its
-        domains, so ``cell_tonnes(domain=None)`` is exact. In a cell shared by domains
-        of different density, ``cell_tonnes(domain=key)`` then uses that blended value;
-        pass ``density=`` to ``cell_tonnes`` for exact per-domain tonnes there. A cell
-        with a positive fraction of a key missing from the mapping gets NaN, so missing
-        density is never hidden. Densities must be positive where finite.
+        ``basis`` is ``'dry'`` or ``'wet'``. A mapping ``{DomainKey: density}`` is kept
+        in ``domain_density``, and ``self.density`` gets each cell's volume-weighted
+        mean ``sum_k f_k rho_k / sum_k f_k`` (for consumers that need one density per
+        cell). ``cell_tonnes`` uses the mapping itself: ``cell_volume * sum_k f_k rho_k``
+        over the requested keys, so per-domain tonnes are exact in cells shared by
+        domains of different density. A cell with a positive fraction of a key missing
+        from the mapping gets NaN density (and NaN tonnes for any request including that
+        key), so missing density is never hidden. A scalar or per-cell array clears
+        ``domain_density``. Densities must be positive where finite.
         """
         if basis not in ('dry', 'wet'):
             raise ValueError(f"basis must be 'dry' or 'wet', got {basis!r} (there is no default basis)")
@@ -225,17 +240,23 @@ class BlockModel:
                 values = np.where(covered > 0, weighted / np.where(covered > 0, covered, 1.), np.nan)
             values[missing] = np.nan
             source = dict(source='mapping', mapping={f"{k[0]},{k[1]}": v for k, v in mapping.items()})
+            if any(np.isfinite(v) and v <= 0 for v in mapping.values()):
+                raise ValueError("density must be positive (t/m3)")
+            domain_density = mapping
         elif np.ndim(density) == 0:
             values = np.full(self.n_cells, float(density))
             source = dict(source='scalar', value=float(density))
+            domain_density = None
         else:
             values = self._flat(density, 'density')
             source = dict(source='array')
+            domain_density = None
         finite = np.isfinite(values)
         if np.any(values[finite] <= 0):
             raise ValueError("density must be positive (t/m3)")
         self.density = values
         self.density_basis = basis
+        self.domain_density = domain_density
         self.metadata['density'] = dict(basis=basis, units='t/m3', **source)
 
     def _flat(self, values, name: str) -> np.ndarray:

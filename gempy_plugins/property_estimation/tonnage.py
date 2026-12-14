@@ -6,6 +6,10 @@ Contract (frozen in Wave 0, see DESIGN.md "Per-cell tonnes"):
   ``cell_volume * block_model.domain_volume_fraction(domain) * density`` (t, with
   density in t/m3). ``domain=None`` sums every domain key. ``cell_tonnes`` is
   implemented in Wave 0; every module that needs tonnes calls it.
+* Amendment (C3, gate-approved): when density was set from a per-domain mapping
+  (``BlockModel.domain_density``) and ``density=`` is not passed, per-cell tonnes are
+  ``cell_volume * sum over the requested keys of f_k * rho_k``, so per-domain tonnes
+  are exact in mixed cells. ``domain=None`` gives the same result as before.
 * Density is required: the ``density`` argument wins, else ``block_model.density``;
   if both are ``None`` a ``ValueError`` is raised. There is no default density.
 * Grades are tonnage-weighted means; contained = tonnes * grade * unit factor,
@@ -36,7 +40,15 @@ def cell_tonnes(block_model: 'BlockModel', *, domain: Optional[Union['DomainKey'
     ``ValueError`` is raised. Cells with zero fraction get 0 t even where density is
     NaN; cells with a positive fraction and NaN density get NaN, so missing density is
     never hidden.
+
+    When ``density`` is not passed and ``block_model.domain_density`` is set (density
+    from a per-domain mapping), each requested key uses its own density:
+    ``cell_volume * sum_k f_k * rho_k`` over the keys of ``domain`` (every key for
+    ``None``). A cell where a requested key has a positive fraction and no density gets
+    NaN.
     """
+    if density is None and getattr(block_model, 'domain_density', None) is not None:
+        return _mapped_cell_tonnes(block_model, domain)
     if density is None:
         density = block_model.density
     if density is None:
@@ -47,6 +59,33 @@ def cell_tonnes(block_model: 'BlockModel', *, domain: Optional[Union['DomainKey'
     with np.errstate(invalid='ignore'):
         tonnes = float(block_model.cell_volume) * fraction * density
     return np.where(fraction > 0, tonnes, 0.)
+
+
+def _mapped_cell_tonnes(block_model: 'BlockModel', domain) -> np.ndarray:
+    """``cell_volume * sum_k f_k rho_k`` over the requested keys, from ``block_model.domain_density``."""
+    mapping = block_model.domain_density
+    if domain is None:
+        keys = list(block_model.volume_fraction)
+    else:
+        keys = list(domain) if len(domain) and isinstance(domain[0], tuple) else [domain]
+    weighted = np.zeros(block_model.n_cells)
+    missing = np.zeros(block_model.n_cells, dtype=bool)
+    for key in keys:                           # same key resolution as domain_volume_fraction
+        if len(key) != 2:
+            raise ValueError(f"{key!r} is not a (lith_id, fault_id) domain key")
+        key = (int(key[0]), int(key[1]))
+        fraction = block_model.volume_fraction.get(key)
+        if fraction is None:
+            continue
+        fraction = np.asarray(fraction, dtype=float)
+        rho = mapping.get(key)
+        if rho is None or not np.isfinite(rho):
+            missing |= fraction > 0
+        else:
+            weighted += np.where(fraction > 0, fraction * rho, 0.)
+    tonnes = float(block_model.cell_volume) * weighted
+    tonnes[missing] = np.nan
+    return tonnes
 
 
 @dataclass
@@ -100,7 +139,7 @@ class GradeTonnageCurve:
                 warnings.simplefilter('ignore', RuntimeWarning)  # all-NaN columns give NaN
                 # Tonnes use plain reducers so a NaN (missing density) is never hidden; a grade is
                 # NaN only where a realization has no tonnes above the cut-off.
-                payload.update(n_realizations=int(tonnes.shape[0]),
+                payload.update(n_realizations=int(tonnes.shape[0]), support=self.metadata.get('support'),
                                tonnes_mean=tonnes.mean(axis=0), tonnes_min=tonnes.min(axis=0),
                                tonnes_max=tonnes.max(axis=0), grade_mean=np.nanmean(grade, axis=0),
                                grade_min=np.nanmin(grade, axis=0), grade_max=np.nanmax(grade, axis=0))
@@ -116,7 +155,8 @@ class GradeTonnageCurve:
 
 def tonnage_grade(block_model: 'BlockModel', mask: np.ndarray, grade: Union[str, Sequence[str]], *,
                   domain: Optional[Union['DomainKey', 'DomainGroup']] = None,
-                  density: Optional[Union[float, np.ndarray]] = None) -> TonnageGrade:
+                  density: Optional[Union[float, np.ndarray]] = None,
+                  density_basis: Optional[str] = None) -> TonnageGrade:
     """Tonnes and tonnage-weighted grades of the cells in ``mask`` (bool ``(n_cells,)``).
 
     * Tonnes per cell come from ``cell_tonnes(block_model, domain=, density=)``; total
@@ -129,13 +169,19 @@ def tonnage_grade(block_model: 'BlockModel', mask: np.ndarray, grade: Union[str,
     * A selected cell with NaN tonnes (positive fraction, NaN density) makes the
       tonnes and every grade and content NaN; ``metadata['n_cells_missing_density']``
       counts such cells.
-    * ``density_basis`` is ``block_model.density_basis``; without one a
-      ``ValueError`` is raised (no default basis), also when ``density`` is passed.
-    * Grade units are read from ``block_model.metadata['units']`` (``None`` if absent).
+    * The basis is the ``density_basis`` argument (``'dry'``/``'wet'``), else
+      ``block_model.density_basis``; with neither a ``ValueError`` is raised (no
+      default basis), also when ``density`` is passed. Pass ``density_basis`` together
+      with ``density`` when the block model has no basis.
+    * Grade units are read from ``block_model.metadata['units']`` (``None`` if absent;
+      set with ``BlockModel.add_field(..., unit=)``).
     """
-    if block_model.density_basis is None:
+    if density_basis is not None and density_basis not in ('dry', 'wet'):
+        raise ValueError(f"density_basis must be 'dry' or 'wet', got {density_basis!r}")
+    basis = density_basis or block_model.density_basis
+    if basis is None:
         raise ValueError("density basis is unknown: call BlockModel.set_density(..., basis='dry'|'wet') "
-                         "(there is no default basis)")
+                         "or pass density_basis= with density= (there is no default basis)")
     mask = _cell_mask(block_model, mask)
     variables = [grade] if isinstance(grade, str) else list(grade)
     tonnes_all = cell_tonnes(block_model, domain=domain, density=density)
@@ -162,9 +208,11 @@ def tonnage_grade(block_model: 'BlockModel', mask: np.ndarray, grade: Union[str,
                     units={v: units.get(v) for v in variables}, tonnes_without_grade=without,
                     n_cells_missing_density=missing_density,
                     density=dict(origin='argument' if density is not None else 'block_model',
+                                 per_domain=density is None and block_model.domain_density is not None,
+                                 basis_origin='argument' if density_basis is not None else 'block_model',
                                  block_model=block_model.metadata.get('density', {})))
     return TonnageGrade(volume=volume, tonnes=total_tonnes, grade=grades, content=content,
-                        density_basis=block_model.density_basis, metadata=metadata)
+                        density_basis=basis, metadata=metadata)
 
 
 def grade_tonnage_curve(block_model: 'BlockModel', mask: np.ndarray, grade: str, cutoffs: Sequence[float], *,
@@ -179,6 +227,12 @@ def grade_tonnage_curve(block_model: 'BlockModel', mask: np.ndarray, grade: str,
     otherwise the curve is from the estimate (``source='estimate'``), which is
     smoothed and overstates tonnes above high cut-offs relative to selective units.
     The grade above a cut-off with no tonnes is NaN.
+
+    Realization values are simulated at cell centres (point support) and are used
+    here as the grade of the whole cell, without a change of support. Point-support
+    values vary more than block averages, so such a curve overstates selectivity
+    compared with block-support units; ``metadata['support']`` records
+    ``'point (cell centre)'``.
     """
     mask = _cell_mask(block_model, mask)
     cutoffs = np.asarray(cutoffs, dtype=float)
@@ -211,7 +265,9 @@ def grade_tonnage_curve(block_model: 'BlockModel', mask: np.ndarray, grade: str,
         t_out, g_out = t_out[0], g_out[0]
     else:
         metadata.update(n_realizations=int(len(values)), seeds=np.asarray(realizations.seeds).tolist(),
-                        realization_name=getattr(realizations, 'name', None))
+                        realization_name=getattr(realizations, 'name', None), support='point (cell centre)',
+                        support_note='cell-centre simulated values used as cell grades without a change of '
+                                     'support; overstates selectivity compared with block-support units')
     return GradeTonnageCurve(cutoffs=cutoffs, tonnes=t_out, grade=g_out, variable=grade, source=source,
                              metadata=metadata)
 

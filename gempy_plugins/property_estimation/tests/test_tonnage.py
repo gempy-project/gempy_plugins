@@ -67,6 +67,13 @@ def test_tonnage_weighted_grade_hand_case():
     assert result.metadata['tonnes_without_grade'] == {'au': 0., 'ag': pytest.approx(4.)}
     assert result.metadata['units'] == {'au': 'g/t', 'ag': 'g/t'}
     np.testing.assert_allclose(cell_tonnes(model, domain=(1, 0))[mask], tonnes)
+    # A per-domain mapping: the mixed cell 1 carries .5 * 2 m3 of (1, 0) at 2 t/m3 and of (2, 0) at 9 t/m3.
+    model.set_density({(1, 0): 2., (2, 0): 9.}, basis='dry')
+    np.testing.assert_allclose(cell_tonnes(model, domain=(1, 0)), [4., 2., 4., 0.])
+    np.testing.assert_allclose(cell_tonnes(model, domain=(2, 0)), [0., 9., 0., 18.])
+    result = tonnage_grade(model, mask, 'au', domain=(1, 0))
+    assert result.tonnes == pytest.approx(10.) and result.metadata['density']['per_domain']
+    assert result.grade['au'] == pytest.approx((4 * 1 + 2 * 3 + 4 * 5) / 10)
 
 
 def test_density_and_basis_are_required():
@@ -75,6 +82,12 @@ def test_density_and_basis_are_required():
     mask = np.ones(model.n_cells, dtype=bool)
     with pytest.raises(ValueError, match='basis'):
         tonnage_grade(model, mask, 'cu', density=2.7)
+    with pytest.raises(ValueError, match='density_basis'):
+        tonnage_grade(model, mask, 'cu', density=2.7, density_basis='moist')
+    explicit = tonnage_grade(model, mask, 'cu', domain=(2, 0), density=2.7, density_basis='wet')
+    assert explicit.density_basis == 'wet' and explicit.tonnes == pytest.approx(100. * 100. * 30. * 2.7)
+    assert explicit.metadata['density']['basis_origin'] == 'argument'
+    assert explicit.to_evidence()[1].payload['density_basis'] == 'wet'
     model.density_basis = 'dry'
     with pytest.raises(ValueError, match='density is required'):
         tonnage_grade(model, mask, 'cu')
@@ -135,9 +148,10 @@ def test_grade_tonnage_curve_from_estimate_and_realizations():
     np.testing.assert_allclose(curve.tonnes, [[10., 9., 4.], [10., 4., 4.]])
     np.testing.assert_allclose(curve.grade[1], [2., 5., 5.])
     assert curve.metadata['seeds'] == [7, 7]
+    assert curve.metadata['support'] == 'point (cell centre)'
     item, = curve.to_evidence()
     assert item.item_id == REPORT_ITEM_IDS['tonnage.GradeTonnageCurve'][0]
-    assert item.payload['n_realizations'] == 2
+    assert item.payload['n_realizations'] == 2 and item.payload['support'] == 'point (cell centre)'
     item.to_dict()
     with pytest.raises(ValueError, match='cutoffs'):
         grade_tonnage_curve(model, mask, 'cu', [])

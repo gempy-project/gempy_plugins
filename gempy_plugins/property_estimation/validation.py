@@ -109,7 +109,9 @@ def swath(block_model: 'BlockModel', samples: 'ConditioningData', variable: str,
     Slices start at the model extent minimum along ``axis``. The estimate mean per slice
     is weighted by cell tonnes when ``block_model.density`` is set, else by cell volume
     (``cell_volume * domain_volume_fraction()``), over cells in ``mask`` with a finite
-    estimate; ``metadata['weighting']`` records which. The sample mean uses
+    estimate; ``metadata['weighting']`` records which. Cells in ``mask`` with a finite
+    estimate whose tonnes are NaN (material without density) cannot be weighted and are
+    left out; ``metadata['n_cells_missing_density']`` counts them. The sample mean uses
     ``sample_weights``, else ``samples.weights`` (C1, read with ``getattr``), else equal
     weights, over finite sample values; NaN in a slice without samples.
     """
@@ -128,6 +130,7 @@ def swath(block_model: 'BlockModel', samples: 'ConditioningData', variable: str,
 
     cell_slice = np.clip(np.floor((block_model.cell_centers[:, axis] - lo) / width).astype(int), 0, n_slices - 1)
     use = cells & np.isfinite(estimate) & np.isfinite(weights) & (weights > 0)
+    n_missing = int(np.sum(cells & np.isfinite(estimate) & np.isnan(weights)))
     w_sum = np.bincount(cell_slice[use], weights=weights[use], minlength=n_slices)
     wv_sum = np.bincount(cell_slice[use], weights=weights[use] * estimate[use], minlength=n_slices)
     with np.errstate(invalid='ignore', divide='ignore'):
@@ -145,7 +148,8 @@ def swath(block_model: 'BlockModel', samples: 'ConditioningData', variable: str,
         sample_mean = np.where(sw > 0, swv / np.where(sw > 0, sw, 1.), np.nan)
     return SwathResult(axis=axis, centers=centers, estimate_mean=estimate_mean, sample_mean=sample_mean,
                        n_samples=n_samples, metadata=dict(variable=variable, width=width, edges=edges.tolist(),
-                                                          weighting=weighting, sample_weighting=s_source))
+                                                          weighting=weighting, sample_weighting=s_source,
+                                                          n_cells_missing_density=n_missing))
 
 
 def global_mean_check(block_model: 'BlockModel', variable: str, declustered_mean: float, *,
@@ -178,7 +182,8 @@ def cross_validate(samples: 'ConditioningData', estimator: Callable[['Conditioni
     With ``by='hole'`` every sample of one hole (``samples.hole_id``, C1) is left out
     together, so samples down the same hole never estimate each other; a missing
     ``hole_id`` raises ``ValueError``. The training subset keeps ``lith_id``,
-    ``fault_id`` and the C1 arrays ``hole_id``/``length``/``weights`` with the same mask.
+    ``fault_id``, the C1 arrays ``hole_id``/``length``/``weights`` with the same mask,
+    and ``domain_method``.
     Results are in the input sample order; ``group`` is the left-out hole id (or sample
     index).
     """
@@ -241,13 +246,14 @@ def _sample_weights(samples, sample_weights):
 
 
 def _subset(samples, keep: np.ndarray):
-    """Masked copy of ``samples`` keeping domain ids and the C1 arrays (set as attributes)."""
+    """Masked copy of ``samples`` keeping domain ids, ``domain_method`` and the C1 arrays (set as attributes)."""
     from gempy_plugins.property_estimation.conditioning_data import ConditioningData
 
     subset = ConditioningData(samples.x[keep], samples.y[keep], samples.z[keep], samples.values[keep])
     for name in ('lith_id', 'fault_id', 'hole_id', 'length', 'weights'):
         value = getattr(samples, name, None)
         setattr(subset, name, None if value is None else np.asarray(value)[keep])
-    if getattr(samples, 'name', None) is not None:
-        subset.name = samples.name
+    for name in ('name', 'domain_method'):
+        if getattr(samples, name, None) is not None:
+            setattr(subset, name, getattr(samples, name))
     return subset

@@ -5,6 +5,7 @@ import pytest
 from gempy_plugins.property_estimation.block_model import BlockModel
 from gempy_plugins.property_estimation.examples.geological_models import make_geological_model
 from gempy_plugins.property_estimation.kriging import PropertyField
+from gempy_plugins.property_estimation.tonnage import cell_tonnes, tonnage_grade
 
 # make_geological_model's extent is 100 x 40 x 100 m. The dipping horizons are the planes
 # z = 28 + .3 (x - 50) ('lower') and z = 58 + .3 (x - 50) ('upper'); both stay inside the
@@ -66,6 +67,29 @@ def test_supersampled_fractions_converge_to_the_analytic_contact_volume(dipping)
     assert model.metadata['subpoints_per_cell'] == 12 ** 3 and model.metadata['fault_subpoints_from_cell'] == 0
     mixed = (model.volume_fraction[(3, 0)] > 0) & (model.volume_fraction[(3, 0)] < 1)
     assert mixed.any()
+
+
+def test_per_domain_tonnes_match_the_analytic_value_with_a_density_mapping(dipping):
+    """Each unit's tonnes use its own density in mixed cells (C3 amendment).
+
+    A per-cell blended density would move mass between units in every contact cell
+    (about +3.3 %, -0.6 % and -2.6 % on this grid); weighting each fraction by its own
+    density leaves only the supersampling error of the volumes (about 3e-3).
+    """
+    tolerance = 5e-3
+    rho = {1: 2.0, 2: 2.7, 3: 3.4}
+    model = BlockModel.from_geo_model(dipping, supersample=12)
+    model.set_density({(k, 0): v for k, v in rho.items()}, basis='dry')
+    model.add_field('g', np.ones(model.n_cells))
+    everything = np.ones(model.n_cells, dtype=bool)
+    per_unit = {k: tonnage_grade(model, everything, 'g', domain=(k, 0)).tonnes for k in rho}
+    for k, tonnes in per_unit.items():
+        assert tonnes == pytest.approx(ANALYTIC[k] * rho[k], rel=tolerance)
+    total = cell_tonnes(model)
+    assert sum(per_unit.values()) == pytest.approx(total.sum(), rel=1e-12)
+    np.testing.assert_allclose(total, cell_tonnes(model, density=model.density), rtol=1e-12)   # domain=None unchanged
+    blended = cell_tonnes(model, domain=(1, 0), density=model.density).sum()
+    assert abs(blended / (ANALYTIC[1] * rho[1]) - 1) > tolerance                 # the blend is biased here
 
 
 def test_supersampled_fault_blocks_keep_domain_keys(faulted):
@@ -137,6 +161,10 @@ def test_add_field_accepts_flat_or_resolution_shaped_values():
     model = _direct()
     model.add_field('cu', np.arange(4.).reshape(4, 1, 1))
     np.testing.assert_array_equal(model.fields['cu'], [0, 1, 2, 3])
+    assert 'units' not in model.metadata
+    model.add_field('au', np.ones(4), unit='g/t')
+    model.add_field('au', np.ones(4))                              # unit=None keeps the recorded unit
+    assert model.metadata['units'] == {'au': 'g/t'}
     with pytest.raises(ValueError, match='shape'):
         model.add_field('bad', np.zeros(5))
 
@@ -150,8 +178,8 @@ def test_add_property_field_stores_values_and_diagnostics():
     np.testing.assert_array_equal(model.fields['cu:kriging_variance'], .5)
     assert model.metadata['field_metadata']['cu'] == dict(domain_keys=[[1, 0]],
                                                           diagnostics={'estimation_method': 'test_method'})
-    model.add_property_field(field, name='cu_copy')
-    assert 'cu_copy' in model.fields
+    model.add_property_field(field, name='cu_copy', unit='%')
+    assert 'cu_copy' in model.fields and model.metadata['units'] == {'cu_copy': '%'}
     with pytest.raises(ValueError, match='name'):
         model.add_property_field(PropertyField(np.ones(4), np.zeros(4), []))
 
@@ -163,10 +191,23 @@ def test_set_density_requires_basis_and_blends_per_domain_mapping():
     model.set_density(2.7, basis='dry')
     np.testing.assert_allclose(model.density, 2.7)
     assert model.density_basis == 'dry' and model.metadata['density']['source'] == 'scalar'
+    assert model.domain_density is None
     model.set_density({(1, 0): 2., (2, 0): 3.}, basis='wet')
-    np.testing.assert_allclose(model.density, [2., 2.5, 3., 3.])   # volume-weighted in the mixed cell
-    assert model.density_basis == 'wet'
+    np.testing.assert_allclose(model.density, [2., 2.5, 3., 3.])   # volume-weighted blend in the mixed cell
+    assert model.density_basis == 'wet' and model.domain_density == {(1, 0): 2., (2, 0): 3.}
+    # Per-domain tonnes use each key's own density in the mixed cell, not the blend.
+    np.testing.assert_allclose(cell_tonnes(model, domain=(1, 0)), [2., 1., 0., 0.])
+    np.testing.assert_allclose(cell_tonnes(model, domain=(2, 0)), [0., 1.5, 3., 3.])
+    np.testing.assert_allclose(cell_tonnes(model), [2., 2.5, 3., 3.])
+    np.testing.assert_allclose(cell_tonnes(model, domain=(1, 0), density=1.), [1., .5, 0., 0.])   # argument wins
     model.set_density({(1, 0): 2.}, basis='dry')                    # (2, 0) missing: NaN where present
     assert model.density[0] == 2. and np.isnan(model.density[1:]).all()
+    np.testing.assert_allclose(cell_tonnes(model, domain=(1, 0)), [2., 1., 0., 0.])   # known part stays finite
+    assert np.isnan(cell_tonnes(model, domain=(2, 0))[1:]).all() and np.isnan(cell_tonnes(model)[1:]).all()
     with pytest.raises(ValueError, match='positive'):
         model.set_density(-1., basis='dry')
+    with pytest.raises(ValueError, match='positive'):
+        model.set_density({(1, 0): -2., (2, 0): 3.}, basis='dry')
+    assert model.domain_density == {(1, 0): 2.}                     # a failed call keeps the old state
+    model.set_density(np.full(4, 2.), basis='dry')
+    assert model.domain_density is None                             # an array clears the mapping
