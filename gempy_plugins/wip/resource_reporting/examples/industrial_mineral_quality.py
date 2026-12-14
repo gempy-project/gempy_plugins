@@ -29,20 +29,19 @@ recommendation.
 # %%
 # Why industrial minerals need their own example
 # ----------------------------------------------
-# Appendix 4 of the PERC Reporting Standard deals with industrial minerals, cement feed
-# and construction raw materials. In our own words, the points that shape this example
-# are:
+# The PERC standard's Appendix 4 covers industrial minerals, cement raw materials and
+# construction materials. In our own words, the points that shape this example are:
 #
-# * these materials are sold against **product specifications** and market acceptance,
-#   so what matters is the **quality** of the material (several chemical or physical
-#   parameters), not a single grade;
+# * such materials are sold to a **product specification** that a buyer must accept,
+#   so what counts is **quality**, measured by several chemical or physical
+#   parameters, rather than one grade;
 # * one deposit can yield **several products**; where that matters, each product is
-#   quantified separately;
+#   quantified on its own;
 # * the **basis** of the figures must be clear: material as mined (in situ quality) or
-#   the saleable product after processing, with a clarifying statement when the
-#   saleable product is reported;
-# * Table 1 asks for the product qualities and their basis, the customer
-#   specifications and the reference point of the reported tonnages and qualities.
+#   the processed, sellable product, with an explicit note on the basis whenever the
+#   figures refer to the processed product;
+# * Table 1 wants the qualities and the basis they are stated on, the buyers'
+#   specifications, and where along the chain the tonnes and qualities are measured.
 #
 # The workflow below follows a synthetic cement raw-material deposit: an upper **marl**
 # unit (clay-rich limestone, the natural "cement rock") above a cleaner **limestone**
@@ -464,8 +463,8 @@ for table in formatted.values():
     record.extend(table)
 record.add('T1-4.1(i)', 'note', dict(model=truth_geometry, resolution=list(truth_resolution)),
            summary='Geological model: the synthetic GemPy model the truth was built on (not re-interpreted).')
-record.add('T1-3.7(iv)', 'note', dict(density_t_m3={'marl': 2.45, 'limestone': 2.65, 'basement': 2.70},
-                                       basis='dry'),
+unit_names = {marl: 'marl', limestone: 'limestone', basement: 'basement'}
+record.add('T1-3.7(iv)', 'note', dict(density_t_m3={unit_names[k]: v for k, v in dry_density.items()}, basis='dry'),
            summary='Dry density per unit, CP-defined for this synthetic example.')
 appendix4_notes = {
     'T1-A4.1(iv)': ('Product qualities are five oxides plus LSF and SM, on an in situ, as-mined, dry basis.',
@@ -478,21 +477,17 @@ appendix4_notes = {
 for item_id, (summary, payload) in appendix4_notes.items():
     record.add(item_id, 'note', payload, summary=summary)
 
-index = evidence_index(record)
-print(f"{len(record.items)} evidence items; Table 1 items with evidence:")
-for item_id, items in index.items():
-    if items:
-        print(f"  {item_id:<12} {len(items)} item(s)")
+print(f"{len(record.items)} evidence items so far; Appendix 4 notes:")
 for item_id in appendix4_notes:
-    print(f"  {item_id:<12} {record.by_item(item_id)[0].summary}")
+    print(f"  {item_id:<13} {record.by_item(item_id)[0].summary}")
 
 # %%
 # Built with
 # ----------
 # The package versions this page was generated with. Plugin APIs can change
 # independently of core GemPy, so compare these against your own environment. The
-# run record holds the same information as evidence for the software item of Table 1
-# (``T1-4.2(iv)``).
+# same versions go into the run record as evidence for the Table 1 software item
+# (``T1-4.2(iv)``), followed by the run record's index of evidence per Table 1 item.
 
 # %%
 from importlib.metadata import PackageNotFoundError, version
@@ -505,5 +500,11 @@ for package in packages:
         print(f"{package:<15} not installed")
 
 software = record.software_versions(packages=list(packages))
-print(f"\nrun record {software.item_id}: {software.summary}")
-print(f"evidence for {software.item_id}: {len(evidence_index(record)[software.item_id])} item(s)")
+print(f"\nrun record, {software.item_id} ({software.summary})")
+for package, installed in software.payload['packages'].items():
+    print(f"  {package:<15} {installed or 'not installed'}")
+
+print("\nrun record, evidence per Table 1 item:")
+for item_id, items in evidence_index(record).items():
+    if items:
+        print(f"  {item_id:<12} {len(items)} item(s)")
