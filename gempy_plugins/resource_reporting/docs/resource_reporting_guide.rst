@@ -1,11 +1,10 @@
-Resource reporting with GemPy (work in progress)
-================================================
+Resource reporting with GemPy
+=============================
 
-.. warning::
+.. note::
 
-   Work in progress. The ``gempy_plugins.resource_reporting`` package and its
-   import path are provisional. APIs, outputs and file formats may change without
-   deprecation.
+   Alpha. ``gempy_plugins.resource_reporting`` is tested and documented, but its API,
+   outputs and file formats may still change between ``gempy_plugins`` releases.
 
 This guide explains how GemPy and ``gempy_plugins`` record evidence for a
 Mineral Resource estimate. The evidence is organised for a disclosure oriented to
@@ -656,7 +655,7 @@ id. For example:
     item = record.by_item('T1-4.2(iv)')[-1]
     versions = item.payload['packages']
     print(f"Estimated with gempy {versions['gempy']}, gempy_engine {versions['gempy_engine']} and "
-          f"gempy_plugins {versions['gempy_plugins']} (resource_reporting, work in progress); "
+          f"gempy_plugins {versions['gempy_plugins']} (resource_reporting, alpha); "
           f"run {record.metadata['run_id']} of {record.metadata['created_utc']}.")
 
 Keep ``run_record.json`` with the report files. ``to_markdown`` gives a readable

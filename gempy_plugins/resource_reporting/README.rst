@@ -1,11 +1,10 @@
-Resource reporting (work in progress)
-=====================================
+Resource reporting (alpha)
+==========================
 
-.. warning::
+.. note::
 
-   Work in progress. APIs, outputs, file formats and the import path
-   ``gempy_plugins.resource_reporting`` are provisional and may change without
-   deprecation.
+   Alpha. Tested and documented, but the API, outputs and file formats of
+   ``gempy_plugins.resource_reporting`` may still change between releases.
 
 Evidence and paperwork helpers for Mineral Resource estimates built with GemPy. The
 evidence is organised for a disclosure oriented to the PERC Reporting Standard 2021.
