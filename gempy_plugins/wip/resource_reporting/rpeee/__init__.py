@@ -11,8 +11,11 @@ reads::
     result = combine(result, min_contiguous_volume(result, bm, volume_m3=..., connectivity='face'))
 
 Each result's ``to_evidence()`` emits the extraction-prospects item ``T1-4.3`` with
-its record. The constraining shell lives in ``rpeee/pit_shell.py`` (separate package)
-and also returns an ``RPEEEResult`` that ``combine`` accepts.
+its record. The constraining shell lives in ``rpeee/pit_shell.py`` (separate package,
+re-exported here: ``compute_pit_shell``, ``nested_shells``, ``block_value``) and also
+returns an ``RPEEEResult`` that ``combine`` accepts. The shell mask includes waste
+inside the shell, so always ``combine`` it with a cut-off step; after ``combine`` the
+shell record sits under ``record['parts'][i]['record']``.
 
 Not a compliance tool. The cut-off, the quality limits, the shapes and the minimum
 volume are the Competent Person's choices; no function here has a default threshold.
@@ -31,12 +34,14 @@ from .shapes import (
     below_topography, depletion_mask, licence_mask, mask_from_mesh, mask_from_polygons, mask_from_surface,
     min_contiguous_volume,
 )
+from .pit_shell import BlockValue, EconomicParameters, block_value, compute_pit_shell, nested_shells
 
 __all__ = ['RPEEEResult', 'combine', 'from_mask',
            'CutoffRule', 'apply_cutoff', 'breakeven_cutoff', 'BreakevenCutoff', 'probability_passing',
            'QualitySpec', 'apply_quality_specs',
            'mask_from_surface', 'below_topography', 'mask_from_mesh', 'mask_from_polygons', 'licence_mask',
-           'depletion_mask', 'min_contiguous_volume']
+           'depletion_mask', 'min_contiguous_volume',
+           'EconomicParameters', 'BlockValue', 'block_value', 'compute_pit_shell', 'nested_shells']
 
 #: ``record['operation']`` written by ``combine``; nested combined results are flattened.
 COMBINE_OPERATION = 'logical AND of every step mask, in the order listed'
