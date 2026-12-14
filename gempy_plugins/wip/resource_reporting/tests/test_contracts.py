@@ -11,8 +11,8 @@ import pytest
 
 from gempy_plugins.wip.resource_reporting.contracts import (
     CATEGORY_ORDER, METADATA_DIAGNOSTICS, PER_CELL_DIAGNOSTICS, Category, ClassificationResult, DiagnosticsKeys,
-    DomainEnsembleLike, EvidenceItem, EvidenceKind, Report, RPEEEResult, StatementRow, clause_id, extra_id,
-    is_clause_id, is_table1_id, rows_total, table1_id, validate_diagnostics, validate_item_id,
+    DomainEnsembleLike, EvidenceItem, EvidenceKind, REPORT_ITEM_IDS, Report, RPEEEResult, StatementRow, clause_id,
+    extra_id, is_clause_id, is_table1_id, rows_total, table1_id, validate_diagnostics, validate_item_id,
 )
 from .verify_helper import parse_array_text, tiny_drillholes, verify_array
 
@@ -59,13 +59,14 @@ def test_category_codes_round_trip_and_order():
 
 
 @pytest.mark.parametrize('item_id', ['C6.7', 'C6.14', 'C1', 'CA4-3', 'T1-4.2(ii)', 'T1-4.3(ix)', 'T1-1.0',
-                                     'T1-A2.4(ii)', 'T1-4.3', 'X-software-versions'])
+                                     'T1-A2.4(ii)', 'T1-4.3', 'T1-5.5(xxi)', 'T1-5.5(xxii)', 'T1-4.2(xl)',
+                                     'X-software-versions', 'X-evaluation-metrics'])
 def test_valid_item_ids(item_id):
     assert validate_item_id(item_id) == item_id
 
 
 @pytest.mark.parametrize('item_id', ['6.7', 'c6.7', 'T1-4.2ii', 'T1-4.2(II)', 'T1-4.2(iiii)', 'T1-4', 'T14.2(ii)',
-                                     'X-', 'X-Upper', 'C6.7 ', '', None])
+                                     'T1-4.2()', 'T1-4.2(vx)', 'T1-4.2(iix)', 'X-', 'X-Upper', 'C6.7 ', '', None])
 def test_invalid_item_ids(item_id):
     with pytest.raises(ValueError):
         validate_item_id(item_id)
@@ -75,7 +76,17 @@ def test_id_helpers():
     assert clause_id('6.7') == 'C6.7' and is_clause_id('C6.7') and not is_table1_id('C6.7')
     assert table1_id('4.2', 'ii') == 'T1-4.2(ii)' == table1_id('4.2', '(II)')
     assert table1_id('1.0') == 'T1-1.0'
-    assert extra_id('software-versions') == 'X-software-versions'
+    assert extra_id('evaluation-metrics') == 'X-evaluation-metrics'
+
+
+def test_report_item_ids_are_valid_and_used():
+    assert REPORT_ITEM_IDS and all(ids for ids in REPORT_ITEM_IDS.values())
+    for ids in REPORT_ITEM_IDS.values():
+        assert len(set(ids)) == len(ids)
+        for item_id in ids:
+            assert validate_item_id(item_id) == item_id
+    assert REPORT_ITEM_IDS['RunRecord.software_versions'] == ('T1-4.2(iv)',)
+    assert not any(item_id.startswith('X-software') for ids in REPORT_ITEM_IDS.values() for item_id in ids)
 
 
 def test_evidence_item_validation_and_json():
@@ -153,6 +164,34 @@ def test_property_field_appended_fields_keep_positional_construction():
     assert field.diagnostics is None and field.name is None
     named = PropertyField(np.zeros(1), np.zeros(1), [], {DiagnosticsKeys.SUPPORT: 'block'}, 'cu_pct')
     assert named.name == 'cu_pct' and named.diagnostics['support'] == 'block'
+
+
+def _direct_block_model(density=None):
+    """BlockModel built by direct dataclass construction (the Wave 1 cross-package rule)."""
+    from gempy_plugins.property_estimation.block_model import BlockModel
+    lith = np.array([1, 1, 2, 2, 3, 0])                   # last cell: above topography
+    fault = np.zeros(6, dtype=int)
+    fractions = {(1, 0): (lith == 1) * 1., (2, 0): (lith == 2) * 1., (3, 0): (lith == 3) * 1.}
+    fractions[(2, 0)][4], fractions[(3, 0)][4] = .25, .75  # a mixed cell
+    return BlockModel(extent=(0, 6, 0, 1, 0, 1), resolution=(6, 1, 1), cell_centers=np.zeros((6, 3)),
+                      cell_volume=2., lith=lith, fault=fault, volume_fraction=fractions, density=density)
+
+
+def test_domain_volume_fraction_and_cell_tonnes():
+    from gempy_plugins.property_estimation.tonnage import cell_tonnes
+    model = _direct_block_model()
+    np.testing.assert_allclose(model.domain_volume_fraction(), [1, 1, 1, 1, 1, 0])
+    np.testing.assert_allclose(model.domain_volume_fraction((2, 0)), [0, 0, 1, 1, .25, 0])
+    np.testing.assert_allclose(model.domain_volume_fraction(((2, 0), (3, 0), (9, 9))), [0, 0, 1, 1, 1, 0])
+    with pytest.raises(ValueError, match='density is required'):
+        cell_tonnes(model)
+    np.testing.assert_allclose(cell_tonnes(model, domain=(2, 0), density=2.5), [0, 0, 5, 5, 1.25, 0])
+    density = np.array([2., 2., 3., np.nan, 3., np.nan])
+    model = _direct_block_model(density=density)
+    tonnes = cell_tonnes(model, domain=(1, 0))
+    np.testing.assert_allclose(tonnes, [4, 4, 0, 0, 0, 0])          # NaN density outside the domain is ignored
+    assert np.isnan(cell_tonnes(model)[3]) and cell_tonnes(model)[5] == 0   # but never hidden inside it
+    np.testing.assert_allclose(cell_tonnes(model, domain=(1, 0), density=1.), [2, 2, 0, 0, 0, 0])  # argument wins
 
 
 def test_domain_ensemble_stub_satisfies_protocol():
@@ -363,9 +402,11 @@ def test_weights_and_block_moments_match_dense_simple_kriging(split_plane_embedd
     np.testing.assert_allclose(mean + weights @ (values - mean), moments.mean.numpy(), atol=1e-10)
     point_variance = np.diag(covariance) - np.einsum('ij,ij->i', oracle_weights, covariance[:, observations])
     np.testing.assert_allclose(moments.variance.numpy(), point_variance, atol=1e-10)
-    # weights vanish across components (fault-like split)
+    # weights vanish across components (fault-like split). Checked on the dense oracle,
+    # whose covariance comes from finite_covariance, independently of _blocks.
     components = simulator._component_ids
-    assert np.all(weights[np.ix_(components == 0, components[observations] == 1)] == 0)
+    np.testing.assert_allclose(oracle_weights[np.ix_(components == 0, components[observations] == 1)], 0.,
+                               atol=1e-12)
 
     split = int(np.sum(components == 0))
     blocks = [np.array([1, 2, 8, 9]), np.array([split + 1, split + 2, split + 6]),

@@ -30,7 +30,8 @@ class RunRecord:
 
     def software_versions(self, packages: Optional[Sequence[str]] = None) -> EvidenceItem:
         """Record installed versions (``importlib.metadata``) of ``packages`` (default: the
-        gempy ecosystem plus numpy/scipy/torch/gstools) as an ``X-software-versions`` item."""
+        gempy ecosystem plus numpy/scipy/torch/gstools) as a ``T1-4.2(iv)`` item
+        (``contracts.REPORT_ITEM_IDS['RunRecord.software_versions']``), kind ``software``."""
         raise NotImplementedError("Wave 1 (B1)")
 
     def by_item(self, item_id: str) -> List[EvidenceItem]:

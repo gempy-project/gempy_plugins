@@ -5,13 +5,20 @@ basis is always explicit and recorded:
 
 * ``basis='distance'``: a cell is extrapolated when its distance to the nearest sample
   exceeds ``factor * nominal_spacing`` (Euclidean, or variogram-isometrised when a
-  ``metric`` callable/anisotropy is supplied).
+  ``metric`` callable is supplied).
 * ``basis='hull'``: a cell is extrapolated when it lies outside the convex hull of the
-  samples (optionally buffered).
+  samples (no buffer).
+
+``metric`` orientation (frozen, DESIGN.md "Metric callables"): it maps lag vectors
+shaped ``(n, 3)`` to isometrised lags shaped ``(n, 3)``. GSTools ``isometrize`` takes
+``(dim, n)``, so wrap it as ``lambda lags: model.isometrize(np.asarray(lags).T).T``.
 
 Proportions are reported by tonnes (and volume) of the given mask, which should be
-the Inferred cells after the economic-extraction test. ``factor`` and
-``nominal_spacing`` are required; there are no defaults.
+the Inferred cells after the economic-extraction test. Tonnes come from
+``property_estimation.tonnage.cell_tonnes``; without a density (``density`` argument
+or ``block_model.density``) a ``ValueError`` is raised. ``factor`` and
+``nominal_spacing`` are required; there are no defaults. Evidence: ``C6.7`` and
+``T1-4.2(ii)`` (``contracts.REPORT_ITEM_IDS``).
 """
 from __future__ import annotations
 
@@ -44,12 +51,15 @@ class ExtrapolationReport:
 
 def assess_extrapolation(block_model: 'BlockModel', sample_xyz: np.ndarray, mask: np.ndarray, *, basis: str,
                          nominal_spacing: Optional[float], factor: Optional[float],
-                         metric: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> ExtrapolationReport:
+                         metric: Optional[Callable[[np.ndarray], np.ndarray]] = None,
+                         density: Optional[np.ndarray] = None) -> ExtrapolationReport:
     """Assess extrapolation of ``mask`` cells beyond the samples.
 
     ``nominal_spacing`` and ``factor`` are required for ``basis='distance'`` (pass
     ``None`` explicitly for ``basis='hull'``). ``metric`` maps lag vectors ``(n, 3)``
-    to isometrised lags (e.g. a GSTools ``CovModel.isometrize`` wrapper).
+    to isometrised lags ``(n, 3)`` (see the module docstring for the GSTools wrapper).
+    ``density`` (scalar or ``(n_cells,)`` t/m3) overrides ``block_model.density`` as in
+    ``tonnage.cell_tonnes``.
     """
     raise NotImplementedError("Wave 1 (B2)")
 

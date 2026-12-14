@@ -45,6 +45,33 @@ Classification and every threshold remain the CP's decision.
 | Domains | `DomainKey = (lith_id, fault_block_id)` and `DomainGroup = tuple[DomainKey, ...]`, as in `domains.py`. |
 | Evidence | Every `*Report` and `*Result` implements `to_evidence() -> list[EvidenceItem]` (C9). |
 | Randomness | Every stochastic function takes an explicit `seed` and records it. |
+| Metric callables | A `metric` argument maps lag vectors `(n, 3)` to isometrised lags `(n, 3)`. GSTools `isometrize` takes and returns `(dim, n)` (and silently accepts `(n, 3)` with a different meaning), so wrap it as `lambda lags: model.isometrize(np.asarray(lags).T).T`. |
+
+## Wave 1 cross-package rule
+
+Wave 1 packages run in parallel, so no package may depend on another package's
+unfinished code.
+
+- **Call only what Wave 0 implemented.** At runtime, production code and tests may call
+  only code that already works on the Wave 0 tip: dataclass constructors,
+  `contracts.py`, `scatter_active_nodes`/`gather_active_nodes`,
+  `BlockModel.domain_volume_fraction`, `BlockModel.reshape`, `tonnage.cell_tonnes`,
+  the existing `property_estimation` and `gaussian_fields` APIs, and the C12 builders.
+  Never call a `NotImplementedError` stub of another package.
+- **Build inputs by direct construction.** Tests and production code that need a
+  `BlockModel` construct the dataclass directly from `regular_grid.values`,
+  `raw_arrays.lith_block`/`fault_block` and 0/1 `volume_fraction` indicators (C3).
+  In particular E1's `SyntheticTruth` does this, not `BlockModel.from_geo_model`; the
+  integrator may switch it to `from_geo_model` after Wave 1. The same holds for
+  `DrillholeSamples` and `PropertyRealizations`.
+- **C1 fields before A1 lands.** A2 (`max_per_hole`) and A4 (`cross_validate(by='hole')`,
+  declustering) read `getattr(samples, 'hole_id', None)` (likewise `length` and
+  `weights`) and raise `ValueError` with a clear message when the field is needed and is
+  `None`. Their tests set the attribute after construction
+  (`samples = ConditioningData(x, y, z, v); samples.hole_id = ...`), because the keyword
+  does not exist until A1 lands.
+- **Report evidence IDs** come from `contracts.REPORT_ITEM_IDS` (see "Report -> item
+  ID"). Do not hardcode other IDs.
 
 ## Contracts
 
@@ -63,6 +90,8 @@ ConditioningData(x, y, z, values, *, hole_id=None, length=None, weights=None, na
   `method` as `'nearest_cell'` (the current behaviour) or `'exact'` (the domain is
   evaluated at the sample location). The method is recorded in `self.domain_method`.
 - `weights` are declustering weights, not kriging weights. `None` means equal weights.
+- Until A1 lands, other packages read these fields with `getattr` (see "Wave 1
+  cross-package rule").
 
 ### C2. `PropertyField` appended fields (done in Wave 0, `property_estimation/kriging.py`)
 
@@ -93,6 +122,21 @@ The stub signature is the contract. Key points:
   sum to 1 per cell, and to 0 above topography.
 - **Density.** Set it with `set_density(density, *, basis)`. There is no default
   density and no default basis.
+- **Per-cell tonnes (frozen, implemented in Wave 0).**
+  `tonnage.cell_tonnes(block_model, *, domain=None, density=None)` returns
+  `cell_volume * block_model.domain_volume_fraction(domain) * density` in t.
+  - `domain=None` sums every key of `volume_fraction` (all modelled material, 0 above
+    topography). A key or group sums only its keys; a key missing from
+    `volume_fraction` contributes 0.
+  - The `density` argument (scalar or `(n_cells,)`, t/m3) overrides
+    `block_model.density`. If both are `None`, `ValueError` is raised: there is no
+    default density.
+  - Cells with zero fraction get 0 t even where density is NaN. Cells with a positive
+    fraction and NaN density get NaN, so missing density is never hidden.
+  - Every module that needs tonnes (A4 `tonnage_grade`/`grade_tonnage_curve`, B2
+    `proportion_tonnes`, C5 statement) calls `cell_tonnes`. B2's
+    `assess_extrapolation` takes the same keyword-only `density=None` and raises
+    `ValueError` without a density.
 - **Active embedding nodes.** A geological-coordinate embedding
   (`LandmarkGeologicalEmbedding`, one per unit) indexes *active nodes*. Active node `i`
   is flat cell `embedding.node_indices[i]`, with
@@ -116,6 +160,17 @@ PropertyRealizations(values, domain_keys, seeds, transform=None, metadata={}, na
   `metadata`.
 - `PropertyRealizations.from_conditional_gaussian(realizations, *, n_cells, transform=None, name=None)`
   scatters with C3.
+- **Several units.** Embeddings are per unit, so each unit gives its own
+  `PropertyRealizations`. Merge them with
+  `PropertyRealizations.combine(parts, *, name=None)`:
+  - every part has the same `n_realizations` and `n_cells`, and the parts' populated
+    (non-NaN) cells are disjoint (`ValueError` otherwise);
+  - realization `r` of the result is realization `r` of every part;
+  - `domain_keys` is the union; `seeds` is the first part's, and
+    `metadata['part_seeds']` lists `{'domain_keys': [...], 'seeds': [...]}` per part.
+  - Draw each unit with its own base seed (for example from
+    `np.random.SeedSequence(master).spawn(n_units)`), so units never share a random
+    stream.
 
 ### C5. `DomainEnsemble` (owner B3; protocol `contracts.DomainEnsembleLike`)
 
@@ -139,11 +194,12 @@ Per-cell keys map to arrays shaped like the field and are listed in
 |---|---|
 | `kriging_variance` | Point estimation variance |
 | `block_variance` | Posterior variance of the block or panel average |
-| `slope_of_regression` | `cov(Z, Z*) / var(Z*)` |
-| `kriging_efficiency` | `(prior block variance - kriging variance) / prior block variance` |
+| `slope_of_regression` | `cov(Z, Z*) / var(Z*)`; NaN under global simple kriging (see below) |
+| `kriging_efficiency` | `(prior variance - estimation variance) / prior variance`, on the same support (see below) |
 | `sum_of_weights` | Sum of the kriging weights |
 | `negative_weight_fraction` | Sum of the absolute negative weights over the sum of the absolute weights |
-| `n_samples`, `n_holes` | Sample and distinct-hole counts |
+| `n_samples` | Samples the estimate uses: those in the search neighbourhood or, without a neighbourhood, every sample in the same geological component. No weight threshold. |
+| `n_holes` | Distinct holes among the `n_samples` samples (needs `hole_id`, else NaN) |
 | `dist_nearest`, `dist_nth_hole` | Distance in m to the nearest sample, and to the n-th nearest distinct hole |
 | `local_spacing` | Local drill spacing in m |
 | `sim_cv_panel` | Coefficient of variation of panel averages over realizations |
@@ -154,6 +210,37 @@ Metadata keys are scalars, listed in `METADATA_DIAGNOSTICS`: `estimation_method`
 
 Extra keys must start with `x_`. `validate_diagnostics(d, shape, allow_extra=)` checks a
 diagnostics dict.
+
+#### Slope of regression and kriging efficiency (frozen)
+
+Notation, for a block `B` of active nodes (a single node for point support):
+
+- `C` is the covariance of the stationary field: the 2F-feature covariance
+  `phi phi^T`, **excluding** the constant unknown-mean feature. `N = diag(noise)`.
+- `lambda` are the estimator's weights to the observations: simple-kriging weights, or
+  the unknown-mean (ordinary-kriging) weights when `unknown_mean_variance` is set.
+  Observations in other components have weight 0.
+- `c_oB = mean_{i in B} C(x_o, x_i) = phi_o phi_B^T`.
+
+Definitions:
+
+- **Prior variance** `s0^2 = mean_{i,j in B} C(x_i, x_j) = |phi_B|^2` (point support:
+  `C(x, x)`). It never includes the unknown-mean term.
+- **Estimation variance** `sE^2` is the posterior variance on the same support:
+  `block_variance` for blocks, `kriging_variance` for points. With
+  `unknown_mean_variance` set it includes the mean uncertainty and approximates the
+  ordinary-kriging variance (A2 documents the tolerance).
+- `slope_of_regression = (lambda . c_oB) / (lambda^T (C_oo + N) lambda)`.
+- `kriging_efficiency = (s0^2 - sE^2) / s0^2`. It can be negative under unknown-mean
+  weights with poor data. NaN where `s0^2 == 0`.
+- **Under global simple kriging** (`unknown_mean_variance=None`, all observations of
+  the component used) the slope is identically 1 by construction and carries no
+  information, so `slope_of_regression` holds **NaN**. `estimation_method` records
+  which estimator ran. Kriging efficiency is still computed. With a restricted
+  neighbourhood (GSTools path) or unknown-mean weights the slope is computed from the
+  formula.
+- Wave 2 consumers (indicators, classification) read NaN as "not informative" and
+  check `estimation_method`; they never substitute 1.
 
 ### C7. Categories and `ClassificationResult` (`contracts.py`)
 
@@ -188,7 +275,7 @@ diagnostics dict.
 - **`RunRecord`** (owner B1, `run_record.py`):
   - `RunRecord.add(item_id, kind, payload, artefacts=(), *, summary)`
   - `extend(report_or_items)`
-  - `software_versions(packages=None)`, which emits `X-software-versions`
+  - `software_versions(packages=None)`, which emits `T1-4.2(iv)` (kind `software`)
   - `by_item`, `to_json` and `to_markdown`
 
 ### C10. Resource statement rows (`contracts.StatementRow`)
@@ -219,16 +306,47 @@ to the total.
 |---|---|---|
 | `C<clause>` | `C6.7`, `C6.14`, `CA4-3` | Clause of the standard; `CA4-3` is an appendix clause |
 | `T1-<section>[(<roman>)]` | `T1-4.2(ii)`, `T1-1.0`, `T1-A2.4(ii)`, `T1-4.3` | Table 1 item, or a whole section |
-| `X-<slug>` | `X-software-versions` | Tool evidence with no counterpart item |
+| `X-<slug>` | `X-evaluation-metrics` | Tool evidence with no counterpart item |
 
 - **Why the prefixes.** Table 1 Section 6 has items 6.1–6.4, which collide with clauses
   6.1–6.4.
 - **Optional roman suffix.** Some Table 1 sections, such as 1.0, have no roman
-  sub-items, so the suffix is optional.
-- **`X-` namespace.** This was added in Wave 0, beyond the plan's C11, for evidence such
-  as software versions that has no counterpart item. Gate 0 should confirm it.
+  sub-items, so the suffix is optional. The suffix is any lower-case roman numeral
+  (the coal part of Table 1 reaches `(xxii)`); `()` is invalid.
+- **`X-` namespace.** This was added in Wave 0, beyond the plan's C11, for evidence
+  with no counterpart item, such as synthetic evaluation metrics. Software versions
+  are not `X-`: they map to the Table 1 item on estimation software, `T1-4.2(iv)`.
+  Gate 0 should confirm the namespace.
 - **Helpers.** `clause_id`, `table1_id`, `extra_id`, `validate_item_id`,
   `is_clause_id` and `is_table1_id`.
+
+### Report -> item ID (frozen; `contracts.REPORT_ITEM_IDS`)
+
+Every report emits evidence under these IDs only. The right-hand column is our own
+short paraphrase of the item, not text of the standard. B1 builds `TABLE1_ITEMS` with
+every ID below and checks each against the standard; a mismatch is raised at Gate 1,
+not changed silently.
+
+| Producer (owner) | Item IDs | Our paraphrase |
+|---|---|---|
+| `CappingReport`, `CompositingReport` (A1) | `T1-4.2(ii)` | Estimation approach and key choices |
+| `TonnageGrade` (A4) | `T1-4.2(ii)`, `T1-3.7(i)` | Estimation approach; density method and basis |
+| `GradeTonnageCurve` (A4) | `T1-4.3(i)` | Geological inputs to the extraction test |
+| `GlobalMeanCheck`, `CrossValidationResult` (A4) | `T1-4.2(v)` | Checks of the model against samples |
+| `RunRecord.software_versions` (B1) | `T1-4.2(iv)` | Software, versions and run parameters |
+| `SpacingResult` (B2) | `T1-3.1(vi)` | Whether drill spacing supports continuity |
+| `ExtrapolationReport` (B2) | `C6.7`, `T1-4.2(ii)` | Extrapolated share of Inferred; extrapolation distance |
+| `DomainEnsemble` (B3) | `T1-4.1(v)` | Other geological interpretations and their impact |
+| indicator and panel reports (C1) | `T1-4.4(i)` | Grounds for the confidence categories |
+| `ClassificationResult` (C2) | `T1-4.4(i)` | Grounds for the confidence categories |
+| `RPEEEResult` (C3/C4) | `T1-4.3` | Extraction-prospects section (C3 may refine) |
+| statement (C5) | `T1-4.5(v)`, `T1-4.5(vii)` | Split by source; tonnage reference point |
+| multivariate (C7) | `T1-4.2(iii)` | Relations assumed between variables |
+| evaluation (E1, E2, F3) | `X-evaluation-metrics` | No counterpart item |
+
+A report that emits two IDs emits one item per ID, in the order listed. A new report,
+or a refinement such as RPEEE roman items, is added to `REPORT_ITEM_IDS` at a wave
+gate.
 
 ### C12. Test fixtures and verify helper (`tests/verify_helper.py`, `tests/conftest.py`)
 
@@ -289,10 +407,15 @@ ConditionalGaussianField.diagnostics_for(nodes) -> dict of C6 keys (sum_of_weigh
 #   (unknown mean); then weights sum to 1 to within a documented tolerance.
 ```
 
-The keyword that switches on ordinary-kriging behaviour is A2's choice. Suggested:
-`GaussianFieldSimulator.condition(..., unknown_mean_variance=None)`, where `None` keeps
-today's simple kriging. It must be keyword-only, default to off, and be recorded in
-the metadata. The Wave 0 spike test reads private attributes (`_blocks`, `_basis`,
+**Frozen switch for ordinary-kriging behaviour:** a keyword-only
+`unknown_mean_variance=None` on both `ConditionalGaussianField.__init__` and
+`GaussianFieldSimulator.condition` (which forwards it; A2 owns that one method in
+`gaussian_fields/spectral.py`). `None` keeps today's simple kriging. A value is the
+prior variance, in squared property units, of an added constant feature whose prior
+mean is `mean`. There is no default value; the caller picks it and A2 documents how the
+sum-of-weights tolerance depends on it. The value is recorded in the metadata. Slope of
+regression and kriging efficiency follow C6 "Slope of regression and kriging
+efficiency" (constant feature excluded from `C`). The Wave 0 spike test reads private attributes (`_blocks`, `_basis`,
 `_component_ids`). If A2 renames them, A2 updates that test to call the new public
 methods, with the agreement of the integrator.
 
@@ -301,6 +424,15 @@ methods, with the agreement of the integrator.
   error against exact kriging with the target `GaussianCovariance`, and must expose
   `n_features = 2F`.
 - Chunk sizes are memory knobs, not thresholds, so they may have numeric defaults.
+
+**`neighborhood.py` extras (A2, GSTools path).** Append the fields `min_samples=None`,
+`max_per_hole=None` and `octants=None` to the `Neighborhood` dataclass, after `mode`,
+`n` and `radius`, and pass the samples' `hole_id` to `local_neighbor_indices` through a
+new keyword-only `hole_id=None` argument. `None` means off, so today's behaviour is
+unchanged. `max_per_hole` needs `hole_id` (read with `getattr`, see the cross-package
+rule). The
+values used are recorded in the estimate's metadata. `n_samples`/`n_holes` (C6) count
+the samples the neighbourhood selects.
 
 ## Spike findings (Wave 0)
 
@@ -357,7 +489,7 @@ methods, with the agreement of the integrator.
 | Package | Files |
 |---|---|
 | A1 | `property_estimation/{drillholes,compositing,capping,conditioning_data}.py` |
-| A2 | `property_estimation/gaussian_fields/conditioning.py`, `property_estimation/neighborhood.py` |
+| A2 | `property_estimation/gaussian_fields/conditioning.py`, `property_estimation/neighborhood.py`, and only the `condition` method of `property_estimation/gaussian_fields/spectral.py` |
 | A3 | `property_estimation/{transforms,realizations}.py` |
 | A4 | `property_estimation/{block_model,tonnage,declustering,validation}.py` |
 | B1 | `run_record.py`, `standards/perc_2021/{__init__,table1_items,rounding,wording}.py` |

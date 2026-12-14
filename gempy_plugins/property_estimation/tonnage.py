@@ -1,10 +1,16 @@
 """Tonnage and grade summaries (Wave 0 stub; owner: A4).
 
-Contract: tonnes = sum(cell_volume * volume_fraction * density) over the mask (t, with
-density in t/m3); grades are tonnage-weighted means; contained = tonnes * grade *
-unit factor computed from unrounded values. Density is required (from the block model
-or the ``density`` argument). Kriged curves are smoothed: ``grade_tonnage_curve``
-records ``source='estimate'`` or ``'realizations'``.
+Contract (frozen in Wave 0, see DESIGN.md "Per-cell tonnes"):
+
+* Per-cell tonnes are ``cell_tonnes(block_model, domain=, density=)`` =
+  ``cell_volume * block_model.domain_volume_fraction(domain) * density`` (t, with
+  density in t/m3). ``domain=None`` sums every domain key. ``cell_tonnes`` is
+  implemented in Wave 0; every module that needs tonnes calls it.
+* Density is required: the ``density`` argument wins, else ``block_model.density``;
+  if both are ``None`` a ``ValueError`` is raised. There is no default density.
+* Grades are tonnage-weighted means; contained = tonnes * grade * unit factor,
+  computed from unrounded values. Kriged curves are smoothed:
+  ``grade_tonnage_curve`` records ``source='estimate'`` or ``'realizations'``.
 """
 from __future__ import annotations
 
@@ -18,6 +24,28 @@ if TYPE_CHECKING:
     from gempy_plugins.property_estimation.domains import DomainGroup, DomainKey
     from gempy_plugins.property_estimation.realizations import PropertyRealizations
     from gempy_plugins.wip.resource_reporting.contracts import EvidenceItem
+
+
+def cell_tonnes(block_model: 'BlockModel', *, domain: Optional[Union['DomainKey', 'DomainGroup']] = None,
+                density: Optional[Union[float, np.ndarray]] = None) -> np.ndarray:
+    """Tonnes per cell ``(n_cells,)`` (implemented in Wave 0).
+
+    ``cell_volume * block_model.domain_volume_fraction(domain) * density``. ``density``
+    (scalar or ``(n_cells,)``, t/m3) overrides ``block_model.density``; with neither a
+    ``ValueError`` is raised. Cells with zero fraction get 0 t even where density is
+    NaN; cells with a positive fraction and NaN density get NaN, so missing density is
+    never hidden.
+    """
+    if density is None:
+        density = block_model.density
+    if density is None:
+        raise ValueError("density is required: call BlockModel.set_density(..., basis=...) "
+                         "or pass density= explicitly (there is no default density)")
+    fraction = block_model.domain_volume_fraction(domain)
+    density = np.broadcast_to(np.asarray(density, dtype=float), fraction.shape)
+    with np.errstate(invalid='ignore'):
+        tonnes = float(block_model.cell_volume) * fraction * density
+    return np.where(fraction > 0, tonnes, 0.)
 
 
 @dataclass

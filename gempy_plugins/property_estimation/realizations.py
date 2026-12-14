@@ -12,6 +12,10 @@ Contract C4 (see ``wip/resource_reporting/DESIGN.md``):
 * ``transform``: the ``NormalScoreTransform`` used to back-transform (or ``None``).
 * Active embedding nodes are scattered to cells with
   ``full[embedding.node_indices] = active_values`` (C3).
+* Several units: embeddings are per unit, so build one ``PropertyRealizations`` per
+  unit with ``from_conditional_gaussian`` and merge them with ``combine``. Draw each
+  unit with its own base seed (e.g. from ``np.random.SeedSequence(master).spawn``) so
+  units never share a random stream.
 """
 from __future__ import annotations
 
@@ -50,6 +54,20 @@ class PropertyRealizations:
 
         Scatters active-node values to ``n_cells`` with ``embedding.node_indices``,
         back-transforms with ``transform`` when given and copies seed metadata.
+        """
+        raise NotImplementedError("Wave 1 (A3)")
+
+    @classmethod
+    def combine(cls, parts: Sequence['PropertyRealizations'], *, name: Optional[str] = None) -> 'PropertyRealizations':
+        """Merge per-unit ensembles into one.
+
+        Every part must have the same ``n_realizations`` and ``n_cells``, and their
+        populated (non-NaN) cells must be disjoint (``ValueError`` otherwise).
+        Realization ``r`` of the result is realization ``r`` of every part.
+        ``domain_keys`` is the union of the parts' keys. ``seeds`` is the first part's;
+        ``metadata['part_seeds']`` lists ``{'domain_keys': [...], 'seeds': [...]}`` per
+        part, in order. ``transform`` is ``None`` (parts are already back-transformed);
+        the per-part transforms are recorded in ``metadata['part_transforms']`` by repr.
         """
         raise NotImplementedError("Wave 1 (A3)")
 

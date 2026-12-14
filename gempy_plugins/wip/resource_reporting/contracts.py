@@ -36,6 +36,7 @@ __all__ = [
     'Category', 'CATEGORY_ORDER',
     'CLAUSE_ID_PATTERN', 'TABLE1_ID_PATTERN', 'EXTRA_ID_PATTERN',
     'clause_id', 'table1_id', 'extra_id', 'is_clause_id', 'is_table1_id', 'is_extra_id', 'validate_item_id',
+    'REPORT_ITEM_IDS',
     'EvidenceKind', 'EvidenceItem', 'Report',
     'DiagnosticsKeys', 'PER_CELL_DIAGNOSTICS', 'METADATA_DIAGNOSTICS', 'validate_diagnostics',
     'DomainEnsembleLike', 'ClassificationResult', 'RPEEEResult',
@@ -89,9 +90,12 @@ CATEGORY_ORDER: Tuple[Category, ...] = (Category.MEASURED, Category.INDICATED, C
 #   C<clause>                    clause of the standard, e.g. C6.7, C6.14, CA4-3 (appendix clause)
 #   T1-<section>[(<roman>)]      Table 1 item, e.g. T1-4.2(ii), T1-1.0, T1-A2.4(ii)
 #   X-<slug>                     evidence produced by this tool that maps to no item of
-#                                the standard (e.g. X-software-versions)
+#                                the standard (e.g. X-evaluation-metrics)
+# DESIGN.md freezes which item ID each report emits (table "Report -> item ID").
 
-_ROMAN = r'(?:i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi|xvii|xviii|xix|xx)'
+# Lower-case roman numeral 1-399; the lookahead rejects the empty string, so 'T1-4.2()'
+# is invalid.
+_ROMAN = r'(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})'
 CLAUSE_ID_PATTERN = re.compile(r'^C(?:\d+(?:\.\d+)*|A\d+-\d+(?:\.\d+)*)$')
 TABLE1_ID_PATTERN = re.compile(r'^T1-(?:A\d+\.\d+|\d+\.\d+)(?:\(' + _ROMAN + r'\))?$')
 EXTRA_ID_PATTERN = re.compile(r'^X-[a-z0-9][a-z0-9_.-]*$')
@@ -129,8 +133,34 @@ def table1_id(section: str, item: Optional[str] = None) -> str:
 
 
 def extra_id(slug: str) -> str:
-    """Tool-specific evidence ID with no counterpart in the standard: ``extra_id('software-versions')``."""
+    """Tool-specific evidence ID with no counterpart in the standard: ``extra_id('evaluation-metrics')``."""
     return validate_item_id(f"X-{slug}")
+
+
+#: Frozen report -> item ID map (Wave 0, see DESIGN.md "Report -> item ID"). Each
+#: ``to_evidence()`` emits items under exactly these IDs (one item per ID, in this
+#: order, unless DESIGN.md says otherwise). B1's ``TABLE1_ITEMS`` must hold every
+#: ``T1-``/``C`` ID listed here; a mismatch against the standard is raised at the
+#: wave gate, not fixed silently. Keys are ``module.Class`` names or, for a method,
+#: ``Class.method``.
+REPORT_ITEM_IDS: Mapping[str, Tuple[str, ...]] = {
+    'capping.CappingReport': ('T1-4.2(ii)',),
+    'compositing.CompositingReport': ('T1-4.2(ii)',),
+    'tonnage.TonnageGrade': ('T1-4.2(ii)', 'T1-3.7(i)'),
+    'tonnage.GradeTonnageCurve': ('T1-4.3(i)',),
+    'validation.GlobalMeanCheck': ('T1-4.2(v)',),
+    'validation.CrossValidationResult': ('T1-4.2(v)',),
+    'RunRecord.software_versions': ('T1-4.2(iv)',),
+    'spacing.SpacingResult': ('T1-3.1(vi)',),
+    'extrapolation.ExtrapolationReport': ('C6.7', 'T1-4.2(ii)'),
+    'geological_uncertainty.DomainEnsemble': ('T1-4.1(v)',),
+    'indicators': ('T1-4.4(i)',),
+    'contracts.ClassificationResult': ('T1-4.4(i)',),
+    'contracts.RPEEEResult': ('T1-4.3',),
+    'statement': ('T1-4.5(v)', 'T1-4.5(vii)'),
+    'multivariate': ('T1-4.2(iii)',),
+    'evaluation': ('X-evaluation-metrics',),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -224,12 +254,12 @@ class DiagnosticsKeys:
     # per-cell estimation diagnostics
     KRIGING_VARIANCE = 'kriging_variance'            # point-support estimation variance (block support: BLOCK_VARIANCE)
     BLOCK_VARIANCE = 'block_variance'                # posterior variance of the block/panel average
-    SLOPE_OF_REGRESSION = 'slope_of_regression'      # cov(Z, Z*) / var(Z*) ; 1 = conditionally unbiased
-    KRIGING_EFFICIENCY = 'kriging_efficiency'        # (prior block var - kriging var) / prior block var
+    SLOPE_OF_REGRESSION = 'slope_of_regression'      # cov(Z, Z*) / var(Z*); NaN under global simple kriging (DESIGN.md)
+    KRIGING_EFFICIENCY = 'kriging_efficiency'        # (prior var - estimation var) / prior var, same support (DESIGN.md)
     SUM_OF_WEIGHTS = 'sum_of_weights'
     NEGATIVE_WEIGHT_FRACTION = 'negative_weight_fraction'  # sum |negative weights| / sum |weights|
-    N_SAMPLES = 'n_samples'                          # samples carrying non-negligible weight / in neighbourhood
-    N_HOLES = 'n_holes'
+    N_SAMPLES = 'n_samples'                          # samples the estimate uses: search neighbourhood, else same component
+    N_HOLES = 'n_holes'                              # distinct holes among the N_SAMPLES samples
     DIST_NEAREST = 'dist_nearest'                    # m, to the nearest sample
     DIST_NTH_HOLE = 'dist_nth_hole'                  # m, to the n-th nearest distinct hole (n in metadata)
     LOCAL_SPACING = 'local_spacing'                  # m, local drill spacing estimate
@@ -341,7 +371,7 @@ class ClassificationResult:
 
     def to_evidence(self) -> List[EvidenceItem]:
         return [EvidenceItem(
-            'T1-4.4(i)', EvidenceKind.METHOD,
+            REPORT_ITEM_IDS['contracts.ClassificationResult'][0], EvidenceKind.METHOD,
             f"Cells assigned to categories with the CP convention '{self.convention_label}'.",
             dict(rationale=self.rationale, cell_counts={c.value: n for c, n in self.counts().items()},
                  record=self.record),
@@ -383,7 +413,7 @@ class RPEEEResult:
 
     def to_evidence(self) -> List[EvidenceItem]:
         return [EvidenceItem(
-            'T1-4.3', EvidenceKind.PARAMETER,
+            REPORT_ITEM_IDS['contracts.RPEEEResult'][0], EvidenceKind.PARAMETER,
             f"Economic-extraction test applied with steps {list(self.steps) or ['(single mask)']}; "
             f"{int(self.mask.sum())} of {self.mask.size} cells retained.",
             dict(record=self.record, retained_cells=int(self.mask.sum()), total_cells=int(self.mask.size)),
@@ -400,7 +430,7 @@ class DensityBasis(str, enum.Enum):
 
 
 class MiningSource(str, enum.Enum):
-    """Reporting source (T1-4.5: statement split by source)."""
+    """Reporting source (``T1-4.5(v)``: statement split by source)."""
     OPEN_PIT = 'open_pit'
     UNDERGROUND = 'underground'
     STOCKPILE = 'stockpile'

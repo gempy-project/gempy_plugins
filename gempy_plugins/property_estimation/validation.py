@@ -2,7 +2,10 @@
 
 Contract: results carry plain arrays (no plotting); plotting lives in
 ``wip/resource_reporting/plotting.py``. Cross-validation leaves out one whole hole at
-a time when ``by='hole'`` (requires ``ConditioningData.hole_id``, C1).
+a time when ``by='hole'`` (requires ``ConditioningData.hole_id``, C1). Until A1 lands,
+read it as ``getattr(samples, 'hole_id', None)`` and raise ``ValueError`` when
+``by='hole'`` and it is ``None`` (DESIGN.md "Wave 1 cross-package rule"). Evidence
+items: ``T1-4.2(v)`` (``contracts.REPORT_ITEM_IDS``).
 """
 from __future__ import annotations
 

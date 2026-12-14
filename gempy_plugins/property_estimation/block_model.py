@@ -114,9 +114,25 @@ class BlockModel:
         """Set density in t/m3 (scalar, per-cell array or per-domain mapping); ``basis`` is required."""
         raise NotImplementedError("Wave 1 (A4)")
 
-    def domain_volume_fraction(self, group: Union['DomainKey', 'DomainGroup']) -> np.ndarray:
-        """Summed ``volume_fraction`` over the keys of ``group`` ``(n_cells,)``."""
-        raise NotImplementedError("Wave 1 (A4)")
+    def domain_volume_fraction(self, group: Optional[Union['DomainKey', 'DomainGroup']] = None) -> np.ndarray:
+        """Summed ``volume_fraction`` over the keys of ``group`` ``(n_cells,)`` (implemented in Wave 0).
+
+        ``group=None`` sums every key, i.e. all modelled material (0 above topography).
+        A key that is absent from ``volume_fraction`` contributes 0 (a domain without
+        cells); a key that is not a ``(lith_id, fault_id)`` pair raises ``ValueError``.
+        """
+        total = np.zeros(self.n_cells, dtype=float)
+        if group is None:
+            keys = list(self.volume_fraction)
+        else:
+            keys = list(group) if len(group) and isinstance(group[0], tuple) else [group]
+        for key in keys:
+            if len(key) != 2:
+                raise ValueError(f"{key!r} is not a (lith_id, fault_id) domain key")
+            fraction = self.volume_fraction.get((int(key[0]), int(key[1])))
+            if fraction is not None:
+                total += np.asarray(fraction, dtype=float)
+        return total
 
     def reshape(self, values: np.ndarray) -> np.ndarray:
         """Flat per-cell array -> ``resolution``-shaped view."""

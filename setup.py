@@ -23,13 +23,14 @@ setup(
         'geological-simulation': ['gempy', 'numpy', 'scipy', 'torch'],
         'geological-simulation-viz': ['matplotlib', 'pyvista'],
         'property-estimation': ['gempy', 'gstools', 'scipy'],
-        'property-estimation-viz': ['matplotlib', 'pyvista'],
-        'topology': ['gempy'],
+        'property-estimation-viz': ['gempy_viewer', 'matplotlib', 'pyvista'],
+        'topology': ['gempy', 'matplotlib'],
         'volume-mesh': ['gempy', 'mmgpy'],
         # wip: gempy_plugins.wip.resource_reporting (unstable API)
-        'resource-reporting': ['gempy', 'gstools', 'scipy', 'pandas'],
-        'resource-reporting-viz': ['matplotlib', 'pyvista'],
+        'resource-reporting': ['gempy', 'gstools', 'scipy', 'torch', 'pandas'],
+        'resource-reporting-viz': ['gempy_viewer', 'matplotlib', 'pyvista'],
         'resource-reporting-ensembles': ['gempy_probability'],
+        # test tooling only: combine with the extras of the plugins under test
         'dev': ['pytest', 'approvaltests', 'pytest-approvaltests'],
     },
     setup_requires=['setuptools_scm'],
