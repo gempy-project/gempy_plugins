@@ -117,6 +117,9 @@ def test_block_moments_match_dense_oracle_including_straddling_blocks(simulator,
     moments = posterior.moments()
     blocks = _blocks(components)
     block_mean, block_variance = posterior.block_moments(blocks, chunk_size=2)
+    batched = posterior.block_moments(blocks, chunk_size=1000)        # all groups in one batch
+    np.testing.assert_allclose(batched[0], block_mean, atol=1e-12)
+    np.testing.assert_allclose(batched[1], block_variance, atol=1e-12)
     v = unknown_mean_variance
     for index, block in enumerate(blocks):
         if v is None:
@@ -220,8 +223,8 @@ def test_component_without_observations_keeps_prior_and_zero_weights(simulator):
     np.testing.assert_array_equal(diagnostics['n_samples'], 0)
 
 
-def test_unknown_mean_draws_match_moments_and_honour_exact_data(simulator):
-    v = 4.
+@pytest.mark.parametrize('v', [4., 1e8])
+def test_unknown_mean_draws_match_moments_and_honour_exact_data(simulator, v):
     observations, values = np.array([0, 7, 12, 20]), np.array([1., 4., 2., .5])
     posterior = simulator.condition(observations, values, mean=MEAN, noise_variance=[0., .1, 0., 0.],
                                     unknown_mean_variance=v)

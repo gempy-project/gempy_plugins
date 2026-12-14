@@ -228,20 +228,33 @@ class ConditionalGaussianField:
         return validated
 
     def _group_terms(self, groups, chunk_size):
-        """Aggregate per-component averaged rows into group-level kriging terms (numpy float64)."""
-        simulator, torch = self.simulator, self.torch
+        """Aggregate per-component averaged rows into group-level kriging terms (numpy float64).
+
+        Groups are processed in batches of about ``chunk_size`` member nodes, so the
+        temporary storage is bounded by ``chunk_size x 2F`` whatever the number of groups.
+        """
         chunk_size = positive_integer(chunk_size, 'chunk_size')
         groups = self._validate_groups(groups)
         sizes = np.array([len(group) for group in groups])
-        members = np.concatenate(groups)
-        owner = np.repeat(np.arange(len(groups)), sizes)
+        keys = ('mean', 'variance', 'prior', 'numerator', 'denominator', 'weight_sum', 'negative', 'absolute')
+        totals = {key: np.zeros(len(groups)) for key in keys}
+        first = 0
+        while first < len(groups):
+            stop = first + max(1, int(np.searchsorted(np.cumsum(sizes[first:]), chunk_size, side='right')))
+            self._accumulate_groups(groups, sizes, first, stop, chunk_size, totals)
+            first = stop
+        totals['mean'] += self.mean
+        return totals
+
+    def _accumulate_groups(self, groups, sizes, first, stop, chunk_size, totals):
+        simulator, torch = self.simulator, self.torch
+        members = np.concatenate(groups[first:stop])
+        owner = np.repeat(np.arange(first, stop), sizes[first:stop])
         pairs, inverse = np.unique(np.column_stack([owner, simulator._component_ids[members]]), axis=0,
                                    return_inverse=True)
         inverse = np.asarray(inverse).ravel()
         counts = np.bincount(inverse, minlength=len(pairs))
         share = counts / sizes[pairs[:, 0]]
-        keys = ('mean', 'variance', 'prior', 'numerator', 'denominator', 'weight_sum', 'negative', 'absolute')
-        totals = {key: np.zeros(len(groups)) for key in keys}
         with torch.no_grad():
             sums = torch.zeros((len(pairs), self.n_features), dtype=torch.float64, device=simulator.device)
             for start in range(0, len(members), chunk_size):
@@ -249,17 +262,13 @@ class ConditionalGaussianField:
                 sums.index_add_(0, rows, simulator._basis(members[start:start + chunk_size]).to(torch.float64))
             averages = sums / torch.as_tensor(counts, dtype=torch.float64, device=simulator.device)[:, None]
             for component in np.unique(pairs[:, 1]):
-                selected = np.flatnonzero(pairs[:, 1] == component)
-                for start in range(0, len(selected), chunk_size):
-                    chosen = selected[start:start + chunk_size]
-                    terms = self._row_terms(component, averages[torch.as_tensor(chosen, device=simulator.device)])
-                    w = share[chosen]
-                    target = pairs[chosen, 0]
-                    for key, power in (('mean', 1), ('weight_sum', 1), ('negative', 1), ('absolute', 1),
-                                       ('variance', 2), ('prior', 2), ('numerator', 2), ('denominator', 2)):
-                        np.add.at(totals[key], target, w ** power * terms[key].cpu().numpy())
-        totals['mean'] += self.mean
-        return totals
+                chosen = np.flatnonzero(pairs[:, 1] == component)
+                terms = self._row_terms(component, averages[torch.as_tensor(chosen, device=simulator.device)])
+                w = share[chosen]
+                target = pairs[chosen, 0]
+                for key, power in (('mean', 1), ('weight_sum', 1), ('negative', 1), ('absolute', 1),
+                                   ('variance', 2), ('prior', 2), ('numerator', 2), ('denominator', 2)):
+                    np.add.at(totals[key], target, w ** power * terms[key].cpu().numpy())
 
     def weights(self, nodes, *, chunk_size=8192):
         """Kriging weights ``(len(nodes), n_observations)``, columns in observation input order.
@@ -404,11 +413,17 @@ class ConditionalGaussianField:
             ])
             noise = torch.as_tensor(noise, dtype=torch.float64, device=simulator.device) * block.noise_std
             index = torch.as_tensor(block.indices, device=simulator.device)
-            residual = self._centered[index] - coefficients @ block.basis.T - offsets[:, None] - noise
+            # The prior offset c (of order sqrt(v)) is kept out of the residual and
+            # handled analytically, so a large v causes no cancellation:
+            # with r = r0 - c 1, z' = z0' - c W^T 1 / (1 + v S) and the new offset is
+            # c / (1 + v S) + kappa (z0 . W^T 1), using v (1 - kappa S) = kappa.
+            residual = self._centered[index] - coefficients @ block.basis.T - noise
             z = residual @ block.whitener
-            z = z - block.kappa * (z @ block.whitened_ones)[:, None] * block.whitened_ones[None, :]
+            along = z @ block.whitened_ones
+            damping = block.kappa / variance                  # 1 / (1 + v S)
+            z = z - (block.kappa * along + damping * offsets)[:, None] * block.whitened_ones[None, :]
             coefficients = coefficients + z @ block.projected_basis
-            offsets = offsets + variance * (z @ block.whitened_ones)
+            offsets = damping * offsets + block.kappa * along
         return coefficients.to(simulator.dtype), offsets.to(simulator.dtype)
 
     def iter_simulate(self, *, realizations=1, seed=0, point_chunk_size=8192,
