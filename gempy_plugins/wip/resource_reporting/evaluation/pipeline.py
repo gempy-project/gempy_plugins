@@ -387,13 +387,18 @@ def fit_gaussian_variogram(xyz: np.ndarray, scores: np.ndarray, settings: Mappin
 
 def _simulate_normal_scores(embedding: EuclideanEmbedding, nodes: np.ndarray, scores: np.ndarray, *,
                             length_scale: float, variance: float, noise: float, n_frequencies: int, basis_seed: int,
-                            seed: int, n_realizations: int, n_cells: int, transform, name: str):
+                            seed: int, n_realizations: int, n_cells: int, transform, name: str,
+                            truth_basis: bool = False):
+    """Conditional normal-score realizations. ``truth_basis=True`` marks the matched-basis
+    controls, which condition on the truth's own finite basis: the truth lies in that
+    basis, so the basis-load warning does not apply there and is switched off."""
     from gempy_plugins.property_estimation.gaussian_fields import GaussianCovariance, GaussianFieldSimulator
     from gempy_plugins.property_estimation.realizations import PropertyRealizations
 
     simulator = GaussianFieldSimulator(embedding, GaussianCovariance(length_scale=length_scale, variance=variance),
                                        dtype='float64', n_frequencies=n_frequencies, basis_seed=basis_seed)
-    field_ = simulator.condition(nodes, scores, mean=0., noise_variance=noise)
+    field_ = simulator.condition(nodes, scores, mean=0., noise_variance=noise,
+                                 **(dict(basis_warning_ratio=None) if truth_basis else {}))
     draws = field_.simulate(realizations=n_realizations, seed=seed)
     return PropertyRealizations.from_conditional_gaussian(draws, n_cells=n_cells, transform=transform, name=name)
 
@@ -583,7 +588,7 @@ def _replicate_body(config: dict, design: dict, design_index: int, truth_seed: i
         ls_true, 1., math.log1p(cv ** 2) / float(config['truth']['log_std']) ** 2, dict(sim_kwargs, transform=oracle))
     scores_by_arm = {'true_domain/true_variogram_oracle_transform': oracle.forward(grade)}
     truth_basis = dict(n_frequencies=int(truth.covariance['n_frequencies']),
-                       basis_seed=int(truth.covariance['basis_seed']))
+                       basis_seed=int(truth.covariance['basis_seed']), truth_basis=True)
     variants['true_domain/matched_basis_control'] = (ls_true, 1., noise_ns, dict(sim_kwargs, **truth_basis))
     variants['true_domain/matched_basis_oracle_control'] = (
         ls_true, 1., variants['true_domain/true_variogram_oracle_transform'][2],

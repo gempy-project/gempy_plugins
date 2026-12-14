@@ -175,7 +175,7 @@ class GaussianFieldSimulator:
         return self.simulate(**kwargs)
 
     def condition(self, observations, values, *, mean=0., noise_variance=0., rank_tolerance=1e-12,
-                  unknown_mean_variance=None):
+                  unknown_mean_variance=None, basis_warning_ratio=0.2):
         """Prepare continuous conditioning at active-node indices or GeologicalPoints.
 
         Zero noise variance denotes exact observations. Positive variances describe
@@ -184,8 +184,11 @@ class GaussianFieldSimulator:
         adds one constant feature per geological component with that prior variance
         (squared property units), approximating ordinary kriging; see
         ``ConditionalGaussianField`` for the weight-sum tolerance.
+        ``basis_warning_ratio`` (``None`` disables) is the numerical-health knob of the
+        ``FiniteBasisWarning``; see "Basis load" in ``ConditionalGaussianField``.
         """
         from .conditioning import ConditionalGaussianField
         return ConditionalGaussianField(self, observations, values, mean=mean,
                                         noise_variance=noise_variance, rank_tolerance=rank_tolerance,
-                                        unknown_mean_variance=unknown_mean_variance)
+                                        unknown_mean_variance=unknown_mean_variance,
+                                        basis_warning_ratio=basis_warning_ratio)
