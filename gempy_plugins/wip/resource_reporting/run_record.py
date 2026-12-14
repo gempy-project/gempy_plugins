@@ -4,11 +4,13 @@ Contract C9: ``RunRecord.add(item_id, kind, payload, artefacts=(), summary=...)`
 appends an ``contracts.EvidenceItem`` (IDs validated, C11); ``extend(report)`` appends
 ``report.to_evidence()`` for any ``contracts.Report``. Items keep insertion order.
 ``to_json`` is deterministic (sorted keys, numpy converted) apart from the recorded
-timestamp; ``to_markdown`` groups items by ID. Not a compliance tool: the record lists
+timestamp and run id; ``to_markdown`` groups items by ID. Not a compliance tool: the record lists
 what the software did, the CP writes the disclosure.
 
-The creation time is stored in ``metadata['created_utc']`` (ISO 8601) when the record
-is built, and ``RunRecord.from_json`` restores it, so ``from_json(r.to_json()).to_json()
+The creation time is stored in ``metadata['created_utc']`` (ISO 8601) and a stable run
+identifier in ``metadata['run_id']`` (a uuid4 hex string, Gate 2) when the record is
+built, unless the caller supplies them; figure captions quote the run id, so a figure
+and its record match unambiguously. ``RunRecord.from_json`` restores both, so ``from_json(r.to_json()).to_json()
 == r.to_json()``. Serialising converts numpy values and maps NaN to ``null`` and
 infinities to ``'inf'``/``'-inf'`` (``contracts.EvidenceItem.to_dict``), so those values
 do not come back as floats.
@@ -19,6 +21,7 @@ import datetime
 import json
 import platform
 import sys
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Union
@@ -49,6 +52,7 @@ class RunRecord:
         self.metadata = dict(self.metadata)
         self.metadata.setdefault(
             'created_utc', datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'))
+        self.metadata.setdefault('run_id', uuid.uuid4().hex)
 
     # -- building -------------------------------------------------------------
 

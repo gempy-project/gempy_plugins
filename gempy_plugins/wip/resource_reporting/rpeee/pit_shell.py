@@ -82,8 +82,10 @@ Output
     ``compute_pit_shell`` returns a ``contracts.RPEEEResult`` with one step,
     ``'shell'``: True for cells with material inside the constraining shell, waste
     included (a cut-off is a separate RPEEE step). The record holds the economic
-    parameters, slope specification and precedence pattern, ore and waste tonnes inside
-    the shell, the strip ratio (waste t / ore t) and solver statistics. Evidence ID
+    parameters, slope specification and precedence pattern, plant-feed and waste tonnes
+    inside the shell, the strip ratio (waste t / plant-feed t) and solver statistics.
+    Wall-clock timing is not recorded, so the record (and its evidence payload) is
+    deterministic for the same inputs. Evidence ID
     ``T1-4.3`` (``contracts.REPORT_ITEM_IDS['contracts.RPEEEResult']``).
 
 Performance (measured on a laptop CPU, scipy 1.17): a 50x50x30 grid of cubic cells
@@ -95,7 +97,6 @@ This module does not import the other RPEEE modules.
 from __future__ import annotations
 
 import math
-import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
@@ -178,7 +179,7 @@ class EconomicParameters:
         price: Price per payable unit of product (e.g. per t of metal, per oz), in the
             currency named in ``basis``. Must be > 0.
         recovery: Process recovery, a fraction in (0, 1].
-        mining_cost: Cost per tonne of material mined (ore and waste), >= 0.
+        mining_cost: Cost per tonne of material mined (plant feed and waste), >= 0.
         processing_cost: Cost per tonne of material processed, >= 0.
         selling_cost: Cost per payable unit sold (refining, transport, royalty), >= 0.
         revenue_factor: Multiplier applied to ``price`` (1 for the base price), > 0.
@@ -433,7 +434,7 @@ def _max_closure(values: np.ndarray, arcs: Tuple[np.ndarray, np.ndarray], scale:
                                  n_precedence_arcs=int(arcs[0].size))
     positive = scaled > 0
     if not positive.any():
-        stats.update(trivial=True, flow_value=0, n_nodes=n + 2, n_arcs=0, elapsed_s=0.0)
+        stats.update(trivial=True, flow_value=0, n_nodes=n + 2, n_arcs=0)
         return np.zeros(n, dtype=bool), stats
     total_positive = int(scaled[positive].sum())
     infinite = total_positive + 1
@@ -447,13 +448,11 @@ def _max_closure(values: np.ndarray, arcs: Tuple[np.ndarray, np.ndarray], scale:
     caps = np.concatenate([np.full(arcs[0].size, infinite), scaled[pos_idx], -scaled[neg_idx]]).astype(np.int32)
     graph = sp.csr_array((caps, (rows, cols)), shape=(n + 2, n + 2))
     graph.sum_duplicates()
-    start = time.perf_counter()
     result = maximum_flow(graph, source, sink, method='dinic')
     residual = (graph - result.flow).tocsr()
     residual.data = (residual.data > 0).astype(np.int8)
     residual.eliminate_zeros()
     reached = breadth_first_order(residual, source, directed=True, return_predecessors=False)
-    elapsed = time.perf_counter() - start
     inside = np.zeros(n + 2, dtype=bool)
     inside[reached] = True
     inside = inside[:n]
@@ -461,7 +460,7 @@ def _max_closure(values: np.ndarray, arcs: Tuple[np.ndarray, np.ndarray], scale:
     if closure_scaled != total_positive - int(result.flow_value):
         raise RuntimeError("max-flow/min-cut mismatch: closure value differs from positive sum minus flow")
     stats.update(trivial=False, flow_value=int(result.flow_value), n_nodes=n + 2, n_arcs=int(graph.nnz),
-                 infinite_capacity=infinite, elapsed_s=elapsed)
+                 infinite_capacity=infinite)
     return inside, stats
 
 
@@ -519,7 +518,7 @@ def _problem(block_model, block_value_, slopes, topography_mask) -> _Problem:
         if tonnes is not None and np.isnan(tonnes[material]).any():
             tonnes = None
         process = (values > 0) & material
-        value_record = dict(source='user-supplied per-cell values; plant feed (ore_tonnes) taken as cells with '
+        value_record = dict(source='user-supplied per-cell values; plant feed (plant_feed_tonnes) taken as cells with '
                                    'positive value')
     if values.shape != (n,):
         raise ValueError(f"block values have shape {values.shape}; expected ({n},)")
@@ -543,14 +542,14 @@ def _shell_result(block_model, problem: _Problem, inside: np.ndarray, stats: dic
                                 rule='cells above topography or without material are air: value 0, free to take, '
                                      'never in the mask')
     if problem.tonnes is not None:
-        ore = float(problem.tonnes[mask & problem.process].sum())
+        feed = float(problem.tonnes[mask & problem.process].sum())
         waste = float(problem.tonnes[mask & ~problem.process].sum())
-        record['tonnes'] = dict(ore_tonnes=ore, waste_tonnes=waste, total_tonnes=ore + waste,
-                                strip_ratio=(waste / ore) if ore > 0 else None,
-                                strip_ratio_definition='waste_tonnes / ore_tonnes inside the shell',
-                                ore_definition='plant feed: cells inside the shell sent to the plant')
+        record['tonnes'] = dict(plant_feed_tonnes=feed, waste_tonnes=waste, total_tonnes=feed + waste,
+                                strip_ratio=(waste / feed) if feed > 0 else None,
+                                strip_ratio_definition='waste_tonnes / plant_feed_tonnes inside the shell',
+                                plant_feed_definition='cells inside the shell sent to the plant')
     else:
-        record['tonnes'] = dict(ore_tonnes=None, waste_tonnes=None, total_tonnes=None, strip_ratio=None,
+        record['tonnes'] = dict(plant_feed_tonnes=None, waste_tonnes=None, total_tonnes=None, strip_ratio=None,
                                 note='no density on the block model: tonnes and strip ratio not computed')
     record['shell_value'] = float(problem.values[inside].sum())
     record['cells_in_shell'] = int(mask.sum())
@@ -567,7 +566,7 @@ def compute_pit_shell(block_model: 'BlockModel', block_value: Union[BlockValue, 
     Args:
         block_model: ``BlockModel`` giving the regular grid (``extent``, ``resolution``).
         block_value: ``BlockValue`` from ``block_value()``, or a plain ``(n_cells,)``
-            value array (ore is then taken as the cells with positive value, and tonnes
+            value array (plant feed is then taken as the cells with positive value, and tonnes
             come from the block model's density when it has one).
         slopes: Slope specification (number or azimuth sectors). With a ``BlockValue``
             it must equal ``params.slope_deg``.

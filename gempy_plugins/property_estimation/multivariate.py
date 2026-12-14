@@ -288,8 +288,11 @@ class PropertyFieldSet(Mapping):
     def to_block_model(self, block_model: 'BlockModel') -> None:
         """Store every variable in ``block_model`` (``add_property_field`` with its unit).
 
-        Derived definitions go to ``block_model.metadata['derived_variables']`` so that
-        consumers can see which fields must not be averaged by tonnage.
+        Derived definitions go to ``block_model.metadata['derived_variables']`` and the
+        base variables declared ``non_additive`` to
+        ``block_model.metadata['non_additive_variables']`` (sorted list, merged with any
+        names already there), so that consumers such as the resource statement can see
+        which fields must not be averaged by tonnage.
         """
         if block_model.n_cells != self.n_cells:
             raise ValueError(f"block model has {block_model.n_cells} cells, the field set {self.n_cells}")
@@ -297,6 +300,8 @@ class PropertyFieldSet(Mapping):
             block_model.add_property_field(field_, name, unit=self._units[name])
         block_model.metadata.setdefault('derived_variables', {}).update(
             {n: d.to_record() for n, d in self._derived.items()})
+        listed = set(block_model.metadata.get('non_additive_variables') or ()) | set(self._non_additive)
+        block_model.metadata['non_additive_variables'] = sorted(listed)
 
     def assumed_relations(self) -> dict:
         """Relations between variables that the estimates assume (for ``T1-4.2(iii)``)."""
@@ -565,6 +570,8 @@ def aggregate_derived(field_set: PropertyFieldSet, block_model: 'BlockModel', ma
     missing_tonnes = float(np.sum(tonnes_all[mask & ~inputs_finite]))
     metadata = dict(n_cells=int(support.sum()), n_cells_selected=int(mask.sum()), domain=result.metadata['domain'],
                     tonnes_missing_inputs=missing_tonnes, inputs=inputs, weighting='tonnes',
+                    mean_of_cell_values_support=('cells of the common support where the per-cell value is '
+                                                 'finite (a zero-denominator cell still adds to the components)'),
                     density=result.metadata.get('density'))
     return DerivedAggregate(values=values, components=components, tonnes=result.tonnes, volume=result.volume,
                             density_basis=result.density_basis,

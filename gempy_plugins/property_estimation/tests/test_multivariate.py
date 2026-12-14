@@ -162,6 +162,18 @@ def test_derive_input_checks_nan_and_undefined_cells():
     assert ratio.domain_keys == [(2, 0)]                                       # keys shared by every input
 
 
+def test_to_block_model_records_non_additive_base_variables():
+    shape = (3, 1, 1)
+    field_set = PropertyFieldSet({'a': _field(np.reshape([1., 2., 3.], shape)),
+                                  'ratio_in': _field(np.ones(shape))},
+                                 units={'a': '%', 'ratio_in': '-'}, non_additive=['ratio_in'])
+    model = _row_block_model(3, density=[1., 1., 1.])
+    model.metadata['non_additive_variables'] = ['older']
+    field_set.to_block_model(model)
+    assert model.metadata['non_additive_variables'] == ['older', 'ratio_in']
+    assert model.metadata['derived_variables'] == {}
+
+
 # ---------------------------------------------------------------------------
 # aggregate_derived: ratio of aggregates, never the aggregate of ratios
 # ---------------------------------------------------------------------------

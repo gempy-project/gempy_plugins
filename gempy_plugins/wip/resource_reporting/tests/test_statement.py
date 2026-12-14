@@ -373,4 +373,60 @@ def test_missing_density_outside_the_reported_domains_is_not_an_error():
                                 by=('category', 'domain'), domains={'upper': (1, 0)})
     assert [(r.category, r.domain, r.tonnes) for r in statement.rows] == [(Category.MEASURED, 'upper', 320.)]
     assert math.isnan(statement.metadata['excluded_tonnes']['outside_domains'])   # unknown, not hidden
+    assert statement.metadata['excluded_tonnes']['cells_without_density']['outside_domains'] > 0   # and explained
     json.dumps([e.to_dict() for e in statement.to_evidence()])
+
+
+def test_non_additive_variables_are_refused():
+    bm = hand_model()
+    bm.add_field('ratio', np.array([.1, .2, .3, .4, .5, .6]), unit='-')
+    bm.metadata['derived_variables'] = {'ratio': dict(name='ratio', additive=False, inputs=['cu'])}
+    with pytest.raises(ValueError, match='not mass-additive'):
+        build_statement(bm, *hand_inputs(), {'cu': '%', 'ratio': '-'}, reference_point='in situ',
+                        density_basis='dry', contained_units={'ratio': ('t', 1.)})
+    bm.metadata['derived_variables'] = {'ratio': dict(name='ratio', additive=True, inputs=['cu'])}
+    build_statement(bm, *hand_inputs(), {'cu': '%', 'ratio': '-'}, reference_point='in situ',
+                    density_basis='dry', contained_units={'ratio': ('t', 1.)})        # additive derived: allowed
+    bm.metadata['non_additive_variables'] = ['ratio']                                  # a directly estimated ratio
+    with pytest.raises(ValueError, match='not mass-additive'):
+        build_statement(bm, *hand_inputs(), {'cu': '%', 'ratio': '-'}, reference_point='in situ',
+                        density_basis='dry', contained_units={'ratio': ('t', 1.)})
+
+
+def test_product_names_default_to_the_rpeee_record():
+    product = np.array([0, 1, 1, 0, -1, -1])
+    mask = np.array([True, True, True, True, False, False])
+    rpeee = RPEEEResult(mask, {'products': ['lump', 'fines']}, product_id=product)
+    classification = hand_inputs()[0]
+    statement = build_statement(hand_model(), classification, rpeee, {'cu': '%'}, reference_point='in situ',
+                                density_basis='dry', by=('category',))
+    assert statement.metadata['products'] == {'0': 'lump', '1': 'fines'}
+    assert {r.product for r in statement.rows} == {'lump', 'fines'}
+    renamed = build_statement(hand_model(), classification, rpeee, {'cu': '%'}, reference_point='in situ',
+                              density_basis='dry', by=('category',), product_names={1: 'sinter fines'})
+    assert renamed.metadata['products'] == {'0': 'lump', '1': 'sinter fines'}
+    assert all(r.category is not Category.UNCLASSIFIED for r in statement.rows)
+
+
+def test_multivariate_to_block_model_feeds_the_refusal():
+    """Seam: the keys written by PropertyFieldSet.to_block_model are the ones build_statement reads."""
+    from gempy_plugins.property_estimation.kriging import PropertyField
+    from gempy_plugins.property_estimation.multivariate import PropertyFieldSet
+
+    def field_(values):
+        values = np.reshape(np.asarray(values, dtype=float), (6, 1, 1))
+        return PropertyField(values, np.zeros_like(values), [(1, 0), (2, 0), (3, 0)])
+
+    field_set = PropertyFieldSet({'au': field_([1., 2., 3., 4., 5., 6.]), 'ag': field_([2., 2., 2., 2., 2., 2.]),
+                                  'ratio_in': field_(np.ones(6))},
+                                 units={'au': 'g/t', 'ag': 'g/t', 'ratio_in': '-'}, non_additive=['ratio_in'])
+    field_set.derive('au_ag', np.divide, ['au', 'ag'], additive=False, unit='-')
+    bm = hand_model()
+    field_set.to_block_model(bm)
+    for name in ('au_ag', 'ratio_in'):          # a derived ratio and a directly estimated one
+        with pytest.raises(ValueError, match='not mass-additive'):
+            build_statement(bm, *hand_inputs(), {'au': 'g/t', name: '-'}, reference_point='in situ',
+                            density_basis='dry', contained_units={name: ('-', 1.)})
+    statement = build_statement(bm, *hand_inputs(), {'au': 'g/t', 'ag': 'g/t'}, reference_point='in situ',
+                                density_basis='dry')
+    assert statement.variables == ['au', 'ag']

@@ -173,7 +173,8 @@ def make_extrapolation(bm, extrapolated, basis='distance'):
         factor=1.5 if basis == 'distance' else None, nominal_spacing=20. if basis == 'distance' else None,
         max_distance=42., proportion_tonnes=float(extrapolated.mean()), proportion_volume=float(extrapolated.mean()),
         extrapolated_mask=extrapolated,
-        metadata=dict(threshold_distance_m=30. if basis == 'distance' else None, distance='euclidean'))
+        metadata=dict(threshold_distance_m=30. if basis == 'distance' else None, distance='euclidean',
+                      max_distance_extrapolated_m=37.5))
 
 
 def test_plot_extrapolation_structure():
@@ -197,17 +198,30 @@ def test_plot_extrapolation_structure():
     assert section.mask[4].all()                                  # top layer holds no material: blank
     assert len(ax_plan.collections[0].get_offsets()) == 2         # non-finite sample dropped
     assert caption_of(fig).startswith('Inferred, RPEEE')
+    text = caption_of(fig).replace('\n', ' ')
+    assert '37.5 m over the extrapolated cells (42 m over the assessed mask)' in text
     check_common(fig)
 
 
-def test_plot_extrapolation_hull_without_mask_and_nan_heavy():
+def test_plot_extrapolation_needs_the_assessed_mask():
+    bm = make_block_model()
+    report = make_extrapolation(bm, np.zeros(bm.n_cells, dtype=bool))
+    with pytest.raises(TypeError, match='mask'):
+        plotting.plot_extrapolation(report, bm, None, section=('y', 5.))
+    with pytest.raises(ValueError, match='mask is required'):
+        plotting.plot_extrapolation(report, bm, None, section=('y', 5.), mask=None)
+
+
+def test_plot_extrapolation_hull_empty_mask_and_nan_heavy():
     bm = make_block_model()
     report = make_extrapolation(bm, np.zeros(bm.n_cells, dtype=bool), basis='hull')
     report.proportion_tonnes = float('nan')
     report.max_distance = float('nan')
-    fig, (ax_plan, ax_sec) = plotting.plot_extrapolation(report, bm, np.empty((0, 3)), section=('x', 0.))
+    report.metadata['max_distance_extrapolated_m'] = float('nan')
+    fig, (ax_plan, ax_sec) = plotting.plot_extrapolation(report, bm, np.empty((0, 3)), section=('x', 0.),
+                                                         mask=np.zeros(bm.n_cells, dtype=bool))
     labels = legend_labels(ax_sec.get_legend())
-    assert 'Modelled material (assessed mask not supplied)' in labels
+    assert labels[:3] == ['Extrapolated', 'Assessed, not extrapolated', 'Other modelled material']
     assert 'Threshold distance (plan)' not in labels
     assert 'undefined' in caption_of(fig)
     check_common(fig)
@@ -216,7 +230,8 @@ def test_plot_extrapolation_hull_without_mask_and_nan_heavy():
 def test_plot_extrapolation_rejects_wrong_length():
     bm = make_block_model()
     with pytest.raises(ValueError, match='cells'):
-        plotting.plot_extrapolation(make_extrapolation(bm, np.zeros(5, dtype=bool)), bm, None, section=('y', 5.))
+        plotting.plot_extrapolation(make_extrapolation(bm, np.zeros(5, dtype=bool)), bm, None, section=('y', 5.),
+                                    mask=np.zeros(bm.n_cells, dtype=bool))
 
 
 # ---------------------------------------------------------------------------
@@ -328,11 +343,14 @@ def test_plot_panel_intervals_attributes_and_categories():
         mean = np.array([2., 1., 3.])
         lo = np.array([1., .5, 2.])
         hi = np.array([3., 1.5, 4.])
+        level = 0.8                         # attribute, as on panels.PanelIntervals
+        metadata = {}
 
     codes = np.array([Category.MEASURED.code, Category.INFERRED.code, Category.MEASURED.code])
     fig, ax = plotting.plot_panel_intervals(Panels(), category=codes)
     assert legend_labels(ax.get_legend()) == [c.label for c in CATEGORY_ORDER]
     assert len(ax.containers) == 2          # one errorbar group per category present
+    assert 'interval level 0.8' in caption_of(fig).replace('\n', ' ')
     check_common(fig)
 
 
@@ -363,6 +381,10 @@ def test_plot_rpeee_steps_and_products():
     assert [ax.get_title() for ax in axes] == ['All steps combined', "Step 'cutoff'", "Step 'shell'",
                                                'Product per cell']
     assert legend_labels(axes[-1].get_legend()) == ['Retained', 'Excluded', 'Product 0', 'Product 1']
+    named = RPEEEResult(result.mask, dict(result.record, products=['lump', 'fines']), steps=result.steps,
+                        product_id=product)
+    named_fig, named_axes = plotting.plot_rpeee(named, bm, section=('y', 5.))
+    assert legend_labels(named_axes[-1].get_legend()) == ['Retained', 'Excluded', 'lump', 'fines']
     final = axes[0].get_images()[0].get_array()
     assert list(final[0]) == [0, 0, 1, 1, 0, 0] and final.mask[4].all()
     products = axes[3].get_images()[0].get_array()

@@ -38,7 +38,11 @@ Sources and precedence
   already scattered to the full grid).
 * When both supply a key, the **engine wins**; ``provenance[key]['also_supplied_by']``
   records the other source. A source supplies a key only if its array has a finite
-  value in a populated cell.
+  value in a populated cell. Precedence is per key, never per cell (one key, one
+  estimator). ``provenance[key]['finite_cells_dropped'][source]`` counts the populated
+  cells where the winner is NaN and the losing source is finite; a ``UserWarning`` is
+  issued when it is above zero (for several units pass a list of engines or one
+  pre-scattered mapping).
 * ``n_samples`` and ``n_holes`` are never invented from a search radius: they come from
   ``engine`` or ``estimate`` only.
 
@@ -83,6 +87,7 @@ deterministic.
 """
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping as MappingABC
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Union
@@ -299,6 +304,13 @@ class _Builder:
             return False
         if key in self.arrays:
             self.provenance[key].setdefault('also_supplied_by', []).append(source)
+            dropped = int(np.count_nonzero(self.populated & np.isnan(self.arrays[key]) & np.isfinite(values)))
+            self.provenance[key].setdefault('finite_cells_dropped', {})[source] = dropped
+            if dropped:
+                warnings.warn(f"{key!r}: {self.provenance[key]['source']} takes precedence, so {dropped} populated "
+                              f"cells where it is NaN and {source} is finite stay NaN (precedence is per key, not "
+                              f"per cell); pass every engine, or one pre-scattered mapping, to cover them",
+                              UserWarning, stacklevel=4)
             return False
         self.arrays[key] = np.where(self.populated, values, np.nan)
         self.provenance[key] = dict(status='computed', source=source, **info)

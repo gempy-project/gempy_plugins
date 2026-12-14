@@ -112,3 +112,12 @@ def test_markdown_groups_by_item(tmp_path):
 
 def test_module_docstring_disclaimer():
     assert 'not a compliance tool' in run_record_module.__doc__.lower()
+
+
+def test_run_id_is_stable_kept_when_supplied_and_restored():
+    record = RunRecord('Run with an id')
+    run_id = record.metadata['run_id']
+    assert isinstance(run_id, str) and len(run_id) == 32
+    assert RunRecord('Another run').metadata['run_id'] != run_id
+    assert RunRecord.from_json(record.to_json()).metadata['run_id'] == run_id
+    assert RunRecord('Supplied', metadata={'run_id': 'run-42'}).metadata['run_id'] == 'run-42'

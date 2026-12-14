@@ -375,14 +375,17 @@ def plot_swath(swath: 'SwathResult', *, unit: Optional[str] = None, caption: Opt
 # ---------------------------------------------------------------------------
 
 def plot_extrapolation(report: 'ExtrapolationReport', block_model: 'BlockModel', samples, *, section,
-                       mask: Optional[np.ndarray] = None, sample_window: Optional[float] = None,
+                       mask: np.ndarray, sample_window: Optional[float] = None,
                        show_threshold: bool = True, aspect: str = 'equal', caption: Optional[str] = None,
                        record=None, figsize: Optional[Tuple[float, float]] = None):
     """Plan view and section of the samples and of the extrapolated part of the assessed cells.
 
     Cell classes: *extrapolated* (``report.extrapolated_mask``), *assessed, not
-    extrapolated* (``mask`` minus extrapolated; only when ``mask``, the mask given to
-    ``assess_extrapolation``, is passed), and *other modelled material*. The plan view
+    extrapolated* (``mask`` minus extrapolated) and *other modelled material*. ``mask``
+    is required: it is the mask given to ``assess_extrapolation`` (for the clause 6.7
+    figure, the Inferred cells after the economic-extraction test). Without it the
+    assessed resource cannot be told apart from other material; ``ExtrapolationReport``
+    does not store the mask, so the caller passes the same one again. The plan view
     collapses z by taking the strongest class in each column (a column with any
     extrapolated cell shows as extrapolated) and shows every sample at its x, y. With
     the Euclidean distance basis, ``show_threshold`` draws circles of the threshold
@@ -391,12 +394,14 @@ def plot_extrapolation(report: 'ExtrapolationReport', block_model: 'BlockModel',
     """
     plt = _plt()
     extrapolated = _per_cell(block_model, report.extrapolated_mask, 'report.extrapolated_mask').astype(bool)
-    assessed = None if mask is None else _per_cell(block_model, mask, 'mask').astype(bool)
+    if mask is None:
+        raise ValueError("mask is required: pass the mask given to assess_extrapolation (for the clause 6.7 "
+                         "figure, the Inferred cells after the economic-extraction test)")
+    assessed = _per_cell(block_model, mask, 'mask').astype(bool)
     material = _material(block_model)
     # class codes: 0 blank, 1 other material, 2 assessed not extrapolated, 3 extrapolated
     classes = np.where(material, 1, 0)
-    if assessed is not None:
-        classes = np.where(assessed, 2, classes)
+    classes = np.where(assessed, 2, classes)
     classes = np.where(extrapolated, 3, classes)
     colors = (_OTHER_MATERIAL_COLOR, _ASSESSED_COLOR, _EXTRAPOLATED_COLOR)
 
@@ -445,11 +450,8 @@ def plot_extrapolation(report: 'ExtrapolationReport', block_model: 'BlockModel',
     ax_sec.set_title(s.label.capitalize())
     _label_axes(ax_sec, s.h_axis, s.v_axis)
 
-    handles = [_patch(_EXTRAPOLATED_COLOR, 'Extrapolated')]
-    if assessed is not None:
-        handles.append(_patch(_ASSESSED_COLOR, 'Assessed, not extrapolated'))
-    handles.append(_patch(_OTHER_MATERIAL_COLOR, 'Other modelled material' if assessed is not None
-                          else 'Modelled material (assessed mask not supplied)'))
+    handles = [_patch(_EXTRAPOLATED_COLOR, 'Extrapolated'), _patch(_ASSESSED_COLOR, 'Assessed, not extrapolated'),
+               _patch(_OTHER_MATERIAL_COLOR, 'Other modelled material')]
     from matplotlib.lines import Line2D
     handles.append(Line2D([], [], color=_SAMPLE_COLOR, marker='o', linestyle='none', markersize=4, label='Samples'))
     if threshold_drawn:
@@ -463,7 +465,8 @@ def plot_extrapolation(report: 'ExtrapolationReport', block_model: 'BlockModel',
                f"factor {_fmt(report.factor)}, nominal spacing {_fmt(report.nominal_spacing)} m, "
                f"threshold {_fmt(threshold)} m ({meta.get('distance', 'euclidean')})",
                f"extrapolated share of mask tonnes {'undefined' if not np.isfinite(share) else f'{100 * share:.1f}%'}"
-               f", max nearest-sample distance {_fmt(report.max_distance)} m",
+               f", max nearest-sample distance {_fmt(meta.get('max_distance_extrapolated_m'))} m over the "
+               f"extrapolated cells ({_fmt(report.max_distance)} m over the assessed mask)",
                f"section samples within {_fmt(s.thickness / 2 if sample_window is None else sample_window)} m "
                f"of the section"]
     _finish(fig, 'extrapolation', caption, record, details)
@@ -593,8 +596,9 @@ def plot_panel_intervals(panels, *, truth: Optional[np.ndarray] = None, category
     """Panel means with their intervals, panels sorted by mean.
 
     ``panels`` provides ``mean``, ``lo`` and ``hi`` (1-D, one value per panel) as
-    attributes or mapping keys, and optionally ``metadata`` (``level`` is shown when
-    present). Panels with a non-finite mean are left out and counted in the caption;
+    attributes or mapping keys, and optionally the interval ``level`` (attribute or
+    key, as on ``panels.PanelIntervals``; else ``metadata['level']``), shown when
+    present. Panels with a non-finite mean are left out and counted in the caption;
     a panel with a non-finite bound is drawn without its interval. ``truth``
     (one value per panel, e.g. a synthetic truth) adds markers; ``category`` (codes)
     colours the panels with ``CATEGORY_COLORS``. Returns ``(fig, ax)``.
@@ -630,8 +634,10 @@ def plot_panel_intervals(panels, *, truth: Optional[np.ndarray] = None, category
                     elinewidth=1, capsize=0, label=label))
     details = [f"{n} panels; {n - len(order)} without a finite mean left out; "
                f"{int(np.sum(~bounded))} drawn without an interval"]
-    if meta.get('level') is not None:
-        details.append(f"interval level {meta['level']}")
+    level = panels.get('level') if isinstance(panels, Mapping) else getattr(panels, 'level', None)
+    level = meta.get('level') if level is None else level
+    if level is not None:
+        details.append(f"interval level {_fmt(level)}")
     if truth is not None:
         t = truth[order]
         truth_handle = ax.scatter(rank, t, marker='x', s=16, color=_SAMPLE_COLOR, linewidths=1, label='Truth',
@@ -672,8 +678,9 @@ def plot_rpeee(rpeee: RPEEEResult, block_model: 'BlockModel', *, section, show_s
 
     The first panel is ``rpeee.mask`` (all steps combined); with ``show_steps`` one
     panel follows per entry of ``rpeee.steps`` (in order), and one for
-    ``rpeee.product_id`` when present (product index per retained cell). Cells
-    without modelled material are blank. Returns ``(fig, axes)`` (1-D array).
+    ``rpeee.product_id`` when present (product per retained cell, named from
+    ``rpeee.record['products']``, else ``'Product <id>'``). Cells without modelled
+    material are blank. Returns ``(fig, axes)`` (1-D array).
     """
     plt = _plt()
     panels: List[Tuple[str, np.ndarray]] = [('All steps combined', _per_cell(block_model, rpeee.mask, 'rpeee.mask'))]
@@ -705,7 +712,10 @@ def plot_rpeee(rpeee: RPEEEResult, block_model: 'BlockModel', *, section, show_s
         _show_classes(axes[-1], array, (_EXCLUDED_COLOR,) + _PRODUCT_COLORS[:max(n_products, 1)], s.extent, aspect)
         axes[-1].set_title('Product per cell')
         _label_axes(axes[-1], s.h_axis, s.v_axis)
-        handles += [_patch(_PRODUCT_COLORS[k], f"Product {k}") for k in range(n_products)]
+        names = rpeee.record.get('products') if isinstance(rpeee.record, Mapping) else None
+        names = list(names or [])
+        handles += [_patch(_PRODUCT_COLORS[k], str(names[k]) if k < len(names) and names[k] else f"Product {k}")
+                    for k in range(n_products)]
     axes[-1].legend(handles=handles, loc='upper left', bbox_to_anchor=(1.01, 1.), fontsize=8, frameon=False)
     fig.suptitle(f"Economic-extraction test, {s.label}")
     mask = np.asarray(rpeee.mask, dtype=bool)
