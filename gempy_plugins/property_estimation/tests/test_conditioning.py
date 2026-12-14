@@ -10,8 +10,8 @@ import pytest
 torch = pytest.importorskip('torch')
 
 from gempy_plugins.property_estimation.gaussian_fields import GaussianCovariance, GaussianFieldSimulator
-from gempy_plugins.wip.resource_reporting.contracts import validate_diagnostics
-from gempy_plugins.wip.resource_reporting.tests.verify_helper import plane_embedding
+from gempy_plugins.resource_reporting.contracts import validate_diagnostics
+from gempy_plugins.resource_reporting.tests.verify_helper import plane_embedding
 
 OBSERVATIONS = np.array([0, 7, 12, 16, 20])          # three in component 0, two in component 1
 VALUES = np.array([1., 4., 2., 3., .5])

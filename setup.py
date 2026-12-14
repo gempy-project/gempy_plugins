@@ -26,7 +26,7 @@ setup(
         'property-estimation-viz': ['gempy_viewer', 'matplotlib', 'pyvista'],
         'topology': ['gempy', 'matplotlib'],
         'volume-mesh': ['gempy', 'mmgpy'],
-        # wip: gempy_plugins.wip.resource_reporting (unstable API)
+        # gempy_plugins.resource_reporting (alpha)
         'resource-reporting': ['gempy', 'gstools', 'scipy', 'torch', 'pandas'],
         'resource-reporting-viz': ['gempy_viewer', 'matplotlib', 'pyvista'],
         'resource-reporting-ensembles': ['gempy_probability'],

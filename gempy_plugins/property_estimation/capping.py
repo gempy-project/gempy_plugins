@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 import numpy as np
 
 if TYPE_CHECKING:
-    from gempy_plugins.wip.resource_reporting.contracts import EvidenceItem
+    from gempy_plugins.resource_reporting.contracts import EvidenceItem
 
 REPORTED_PERCENTILES = (50., 75., 90., 95., 97.5, 99., 99.5, 99.9)
 
@@ -48,7 +48,7 @@ class CappingReport:
 
         Kind ``parameter`` when a cap was applied, ``diagnostic`` for diagnostics only.
         """
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         if self.cap_value is None:
             kind = EvidenceKind.DIAGNOSTIC

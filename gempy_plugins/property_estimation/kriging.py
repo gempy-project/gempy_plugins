@@ -54,7 +54,7 @@ class PropertyField:
     associated estimation variance.
 
     `diagnostics` (optional) maps the diagnostics key names frozen in contract C6
-    (`gempy_plugins.wip.resource_reporting.contracts.DiagnosticsKeys`) to arrays shaped
+    (`gempy_plugins.resource_reporting.contracts.DiagnosticsKeys`) to arrays shaped
     like `values` (per-cell keys) or to scalars/strings (metadata keys). `name` is an
     optional variable name, e.g. "cu_pct". Both are appended with defaults so the
     existing positional construction `PropertyField(values, variance, domain_keys)`

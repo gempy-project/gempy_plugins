@@ -28,8 +28,8 @@ through a setuptools extra:
 | `property-estimation`, `property-estimation-viz` | gempy, gstools, scipy / gempy_viewer, matplotlib, pyvista | `property_estimation` kriging and resource-estimation helpers |
 | `topology` | gempy, matplotlib | `topology_analysis` |
 | `volume-mesh` | gempy, mmgpy | `volume_mesh` |
-| `resource-reporting`, `resource-reporting-viz` | gempy, gstools, scipy, torch, pandas / gempy_viewer, matplotlib, pyvista | `wip.resource_reporting` |
-| `resource-reporting-ensembles` | gempy_probability | geological ensembles in `wip.resource_reporting` |
+| `resource-reporting`, `resource-reporting-viz` | gempy, gstools, scipy, torch, pandas / gempy_viewer, matplotlib, pyvista | `resource_reporting` |
+| `resource-reporting-ensembles` | gempy_probability | geological ensembles in `resource_reporting` |
 | `dev` | pytest, approvaltests, pytest-approvaltests | test tooling only; combine it with the extras of the plugins under test |
 
 ```bash
@@ -43,9 +43,10 @@ pip install -e ".[property-estimation,geological-simulation,dev]"
   coverage, and its own `examples/` folder with at least one example.
 - **`archive/`** -- stale or outdated code that isn't actively maintained, kept as a
   reference.
+- **`resource_reporting/`** (alpha) -- evidence and documentation helpers for preparing
+  mineral-resource disclosures (PERC Reporting Standard 2021 oriented), built on
+  `property_estimation`. It is not a compliance tool: classification and every
+  threshold remain the Competent Person's decision. See
+  `gempy_plugins/resource_reporting/README.rst`.
 - **`wip/`** -- features still being built out. Expect incomplete functionality and
   breaking changes.
-  Current wip work: `wip/resource_reporting/`, evidence and documentation helpers for
-  preparing mineral-resource disclosures (PERC Reporting Standard 2021 oriented). It is
-  not a compliance tool: classification and every threshold remain the Competent
-  Person's decision. See `gempy_plugins/wip/resource_reporting/README.rst`.

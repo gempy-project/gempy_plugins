@@ -39,7 +39,7 @@ import numpy as np
 
 if TYPE_CHECKING:
     from gempy_plugins.property_estimation.drillholes import DrillholeSamples
-    from gempy_plugins.wip.resource_reporting.contracts import EvidenceItem
+    from gempy_plugins.resource_reporting.contracts import EvidenceItem
 
 WEIGHT_BY = ('length', 'length_density')
 _TOL = 1e-9  # numerical tolerance in m for contiguity and window bookkeeping, not a threshold
@@ -62,7 +62,7 @@ class CompositingReport:
 
     def to_evidence(self) -> List['EvidenceItem']:
         """One ``method`` item per ID in ``REPORT_ITEM_IDS['compositing.CompositingReport']``."""
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         weighting = 'length x density' if self.weight_by == 'length_density' else 'length'
         breaks = 'breaking at logged domain contacts' if self.break_on_domain else 'ignoring logged domains'

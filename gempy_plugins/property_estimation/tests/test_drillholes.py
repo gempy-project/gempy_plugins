@@ -6,7 +6,7 @@ from gempy_plugins.property_estimation.conditioning_data import ConditioningData
 from gempy_plugins.property_estimation.drillholes import (
     DrillholeSamples, desurvey, positions_along_hole,
 )
-from gempy_plugins.wip.resource_reporting.tests.verify_helper import tiny_drillholes
+from gempy_plugins.resource_reporting.tests.verify_helper import tiny_drillholes
 
 
 def _direction(azimuth, dip):

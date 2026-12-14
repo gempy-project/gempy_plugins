@@ -10,7 +10,7 @@ from gempy_plugins.property_estimation.gaussian_fields import (
     GaussianCovariance, GaussianFieldSimulator, GaussianRealizations)
 from gempy_plugins.property_estimation.realizations import PropertyRealizations, spawn_unit_seeds
 from gempy_plugins.property_estimation.transforms import NormalScoreTransform
-from gempy_plugins.wip.resource_reporting.tests.verify_helper import plane_embedding, tiny_drillholes
+from gempy_plugins.resource_reporting.tests.verify_helper import plane_embedding, tiny_drillholes
 
 SHAPE = (6, 5, 1)
 N_CELLS = 30

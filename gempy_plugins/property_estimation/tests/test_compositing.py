@@ -7,8 +7,8 @@ import pytest
 
 from gempy_plugins.property_estimation.compositing import CompositingReport, composite
 from gempy_plugins.property_estimation.drillholes import DrillholeSamples, desurvey
-from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, Report
-from gempy_plugins.wip.resource_reporting.tests.verify_helper import tiny_drillholes, verify_array
+from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, Report
+from gempy_plugins.resource_reporting.tests.verify_helper import tiny_drillholes, verify_array
 
 
 def _tiny_samples():

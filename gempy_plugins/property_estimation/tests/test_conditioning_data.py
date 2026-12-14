@@ -4,7 +4,7 @@ import pytest
 
 from gempy_plugins.property_estimation.conditioning_data import ConditioningData
 from gempy_plugins.property_estimation.domains import compute_domains
-from gempy_plugins.wip.resource_reporting.tests.verify_helper import small_geological_model
+from gempy_plugins.resource_reporting.tests.verify_helper import small_geological_model
 
 
 def test_positional_call_unchanged():
