@@ -888,12 +888,12 @@ the samples the neighbourhood selects.
 
 ### Examples, tests and audits
 
-- Each example runs once in the suite: the metallic example in a subprocess
-  (`tests/test_examples_smoke.py`, with loose narrative checks read from its run
-  record and evidence index), the industrial example in-process for its namespace
-  checks (`tests/test_example_industrial_smoke.py`). Both skip when
-  `RR_SKIP_EXAMPLES` is set to anything but `0`, and both have a 90 s budget; they
-  take about 4 s and 8 s on CPU.
+- The worked examples moved to the GemPy docs as a tutorial series
+  (`gempy/examples/tutorials/d_resource_estimation`, Wave 4 G3); the docs build runs
+  them. Only `examples/tutorial_project.py`, the shared copper project the pages
+  start from, stays here, covered by `tests/test_tutorial_project.py` (its full-project
+  regression replaces the old example smoke tests). F1 and F2 below name the original
+  examples, now removed.
 - The "Built with" cells print installed metadata next to the imported module's
   `__version__` and folder, as `software_versions` records them.
 - `examples/__init__.py` is a shared file owned by integration; whether the

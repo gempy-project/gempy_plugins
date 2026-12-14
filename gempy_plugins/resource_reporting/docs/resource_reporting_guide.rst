@@ -259,15 +259,15 @@ conversion. None is a recommendation.
 
 The sketch has no ``below_topography`` step because the synthetic model has no
 topography. It also leaves out validation and the minimum-contiguous-volume step;
-the metallic example shows both. ``below_topography`` needs a block model built from a model with
+the tutorial series shows both (pages 6 and 11). ``below_topography`` needs a block model built from a model with
 topography; otherwise use ``mask_from_surface(..., keep='below', ...)``.
 
-Two worked examples go through the whole workflow on synthetic data:
-
-* ``examples/metallic_resource.py``: a metallic deposit, from drillhole tables to a
-  resource statement.
-* ``examples/industrial_mineral_quality.py``: an industrial mineral with two
-  products defined by quality specifications on several variables.
+A step-by-step tutorial series in the GemPy documentation goes through the whole
+workflow on synthetic data (gallery section "Resource estimation and reporting";
+``examples/tutorials/d_resource_estimation`` in the ``gempy`` repository): thirteen
+pages take a metallic deposit from drillhole tables to a resource statement, and a
+standalone page covers an industrial mineral with two products defined by quality
+specifications on several variables.
 
 ``evaluation/RESULTS.md`` reports how the workflow performs against synthetic
 truths, generated from an actual run (see `Limitations and caveats`_ for its main
@@ -431,7 +431,7 @@ Notes on the table:
   for it, so missing items are easy to spot. Matching is on the exact ID.
 * Appendix 4 items (industrial minerals) are not in ``TABLE1_ITEMS`` yet. IDs such
   as ``T1-A4.1(iv)`` are valid; record CP notes under them with ``RunRecord.add``
-  and list them with ``RunRecord.by_item``, as the industrial-mineral example does.
+  and list them with ``RunRecord.by_item``, as the industrial-minerals tutorial (page 14) does.
   ``evidence_index`` does not show them.
 
 Out of scope

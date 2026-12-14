@@ -81,10 +81,12 @@ Documentation
   disclaimer, the dependency matrix, the workflow and a runnable sketch, the
   mapping from Table 1 items and clauses to GemPy functions, what is out of scope,
   conventions, limitations, and how to cite software versions.
-* ``examples/metallic_resource.py``: a metallic deposit, from drillhole tables to a
-  resource statement.
-* ``examples/industrial_mineral_quality.py``: an industrial mineral with two products
-  defined by quality specifications.
+* The tutorials: the resource-estimation tutorial series in the GemPy documentation (gallery section
+  "Resource estimation and reporting"; ``examples/tutorials/d_resource_estimation`` in the
+  ``gempy`` repository). Thirteen step-by-step pages take a synthetic
+  copper deposit from drillhole tables to a resource statement, and a standalone page
+  covers an industrial mineral with two products. ``examples/tutorial_project.py``
+  rebuilds the copper project stage by stage for those pages.
 * ``evaluation/RESULTS.md``: how the workflow performs against synthetic truths.
 * ``DESIGN.md``: contributor notes, with the shared contracts and conventions
   between modules.
