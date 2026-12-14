@@ -98,9 +98,11 @@ class GradeTonnageCurve:
             tonnes, grade = np.asarray(self.tonnes, dtype=float), np.asarray(self.grade, dtype=float)
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore', RuntimeWarning)  # all-NaN columns give NaN
+                # Tonnes use plain reducers so a NaN (missing density) is never hidden; a grade is
+                # NaN only where a realization has no tonnes above the cut-off.
                 payload.update(n_realizations=int(tonnes.shape[0]),
-                               tonnes_mean=np.nanmean(tonnes, axis=0), tonnes_min=np.nanmin(tonnes, axis=0),
-                               tonnes_max=np.nanmax(tonnes, axis=0), grade_mean=np.nanmean(grade, axis=0),
+                               tonnes_mean=tonnes.mean(axis=0), tonnes_min=tonnes.min(axis=0),
+                               tonnes_max=tonnes.max(axis=0), grade_mean=np.nanmean(grade, axis=0),
                                grade_min=np.nanmin(grade, axis=0), grade_max=np.nanmax(grade, axis=0))
             summary = (f"Grade-tonnage curve of {self.variable} over {tonnes.shape[0]} realizations "
                        f"at {len(self.cutoffs)} cut-offs.")
@@ -124,6 +126,9 @@ def tonnage_grade(block_model: 'BlockModel', mask: np.ndarray, grade: Union[str,
       tonnes and a finite grade; ``content[v] = sum(t_i g_i)`` (grade units x t).
       Tonnes of selected cells whose grade is NaN are reported in
       ``metadata['tonnes_without_grade'][v]`` and are not in ``content``.
+    * A selected cell with NaN tonnes (positive fraction, NaN density) makes the
+      tonnes and every grade and content NaN; ``metadata['n_cells_missing_density']``
+      counts such cells.
     * ``density_basis`` is ``block_model.density_basis``; without one a
       ``ValueError`` is raised (no default basis), also when ``density`` is passed.
     * Grade units are read from ``block_model.metadata['units']`` (``None`` if absent).
@@ -138,8 +143,12 @@ def tonnage_grade(block_model: 'BlockModel', mask: np.ndarray, grade: Union[str,
     tonnes = tonnes_all[mask]
     total_tonnes = float(np.sum(tonnes))
     volume = float(block_model.cell_volume * np.sum(fraction[mask]))
+    missing_density = int(np.sum(np.isnan(tonnes)))
     grades, content, without = {}, {}, {}
     for variable in variables:
+        if missing_density:   # unknown tonnes in the selection: no grade or content is meaningful
+            grades[variable] = content[variable] = without[variable] = float('nan')
+            continue
         values = _field(block_model, variable)[mask]
         carries = tonnes > 0
         graded = carries & np.isfinite(values)
@@ -151,6 +160,7 @@ def tonnage_grade(block_model: 'BlockModel', mask: np.ndarray, grade: Union[str,
     units = block_model.metadata.get('units', {})
     metadata = dict(n_cells=int(mask.sum()), domain=_domain_record(domain), weighting='tonnes',
                     units={v: units.get(v) for v in variables}, tonnes_without_grade=without,
+                    n_cells_missing_density=missing_density,
                     density=dict(origin='argument' if density is not None else 'block_model',
                                  block_model=block_model.metadata.get('density', {})))
     return TonnageGrade(volume=volume, tonnes=total_tonnes, grade=grades, content=content,

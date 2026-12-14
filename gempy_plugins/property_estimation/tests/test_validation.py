@@ -78,7 +78,7 @@ def test_cross_validate_leaves_out_one_whole_hole():
     assert stats['mean_squared_standardized_error'] == pytest.approx(np.mean([1., 1., 1.]) / 4)
     item, = result.to_evidence()
     assert item.item_id == REPORT_ITEM_IDS['validation.CrossValidationResult'][0]
-    assert item.payload['by'] == 'hole' and item.payload['n_groups'] == 3
+    assert item.payload['metadata']['by'] == 'hole' and item.payload['metadata']['n_groups'] == 3
     item.to_dict()
 
 

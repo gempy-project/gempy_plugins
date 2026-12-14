@@ -84,6 +84,25 @@ def test_density_and_basis_are_required():
     assert np.isnan(tonnage_grade(model, mask, 'cu', domain=(2, 0)).tonnes)   # missing density is never hidden
 
 
+def test_partially_missing_density_makes_grade_and_content_nan():
+    model = _slab()
+    model.add_field('cu', np.arange(model.n_cells, dtype=float))
+    density = np.full(model.n_cells, 2.)
+    density[np.flatnonzero(model.lith == 2)[0]] = np.nan          # one cell of the domain lacks density
+    model.set_density(density, basis='dry')
+    result = tonnage_grade(model, np.ones(model.n_cells, dtype=bool), 'cu', domain=(2, 0))
+    assert np.isnan(result.tonnes) and np.isnan(result.grade['cu']) and np.isnan(result.content['cu'])
+    assert result.metadata['n_cells_missing_density'] == 1
+    outside = tonnage_grade(model, model.lith == 1, 'cu', domain=(1, 0))         # unaffected elsewhere
+    assert np.isfinite(outside.grade['cu']) and outside.metadata['n_cells_missing_density'] == 0
+    curve = grade_tonnage_curve(model, np.ones(model.n_cells, dtype=bool), 'cu', [0.], domain=(2, 0))
+    assert np.isnan(curve.tonnes[0]) and np.isnan(curve.grade[0])
+    realizations = PropertyRealizations(np.vstack([model.fields['cu']] * 2), [(2, 0)], np.zeros(2, dtype=int))
+    item, = grade_tonnage_curve(model, np.ones(model.n_cells, dtype=bool), 'cu', [0.], realizations=realizations,
+                                domain=(2, 0)).to_evidence()
+    assert np.isnan(item.payload['tonnes_mean'][0])
+
+
 def test_tonnage_grade_evidence_items():
     model = _slab()
     model.set_density(2.65, basis='dry')

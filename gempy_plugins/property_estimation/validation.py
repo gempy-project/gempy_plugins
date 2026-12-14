@@ -49,7 +49,7 @@ class GlobalMeanCheck:
             REPORT_ITEM_IDS['validation.GlobalMeanCheck'][0], EvidenceKind.DIAGNOSTIC,
             f"Global mean of the {variable} estimate compared with the declustered sample mean.",
             dict(estimate_mean=self.estimate_mean, declustered_mean=self.declustered_mean,
-                 relative_difference=self.relative_difference, **self.metadata),
+                 relative_difference=self.relative_difference, metadata=dict(self.metadata)),
         )]
 
 
@@ -98,7 +98,7 @@ class CrossValidationResult:
         return [EvidenceItem(
             REPORT_ITEM_IDS['validation.CrossValidationResult'][0], EvidenceKind.DIAGNOSTIC,
             f"Cross-validation leaving out {what} at a time ({self.metadata.get('n_groups')} groups).",
-            dict(statistics=self.statistics(), **self.metadata),
+            dict(statistics=self.statistics(), metadata=dict(self.metadata)),
         )]
 
 
