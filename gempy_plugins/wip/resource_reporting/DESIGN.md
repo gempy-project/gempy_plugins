@@ -1,8 +1,10 @@
-# resource_reporting: design and frozen contracts (Wave 0)
+# resource_reporting: design and frozen contracts (Wave 0, amended at Gate 1)
 
 Status: **wip, unstable API.** This page freezes the shared contracts C1–C12 so the
 Wave 1 packages can be built in parallel. If a Wave 1 package needs to change a
-contract, flag it at the wave gate. Do not change it silently.
+contract, flag it at the wave gate. Do not change it silently. Amendments and
+additions approved at Gate 1 (Wave 1 integration) are marked **(Gate 1)**; they are
+binding for Wave 2.
 
 The package is **not a compliance tool**. It records evidence that a Competent Person
 (CP) can use when preparing a disclosure oriented to the PERC Reporting Standard 2021.
@@ -50,7 +52,9 @@ Classification and every threshold remain the CP's decision.
 ## Wave 1 cross-package rule
 
 Wave 1 packages run in parallel, so no package may depend on another package's
-unfinished code.
+unfinished code. **(Gate 1)** Wave 1 is integrated, so every Wave 1 API is now
+implemented and may be called; the bullets below are kept as the history of how
+Wave 1 was built. Wave 2 follows the same rule for its own parallel packages.
 
 - **Call only what Wave 0 implemented.** At runtime, production code and tests may call
   only code that already works on the Wave 0 tip: dataclass constructors,
@@ -63,7 +67,10 @@ unfinished code.
   `raw_arrays.lith_block`/`fault_block` and 0/1 `volume_fraction` indicators (C3).
   In particular E1's `SyntheticTruth` does this, not `BlockModel.from_geo_model`; the
   integrator may switch it to `from_geo_model` after Wave 1. The same holds for
-  `DrillholeSamples` and `PropertyRealizations`.
+  `DrillholeSamples` and `PropertyRealizations`. **(Gate 1)** E1 keeps the direct
+  construction; `tests/test_integration_wave1.py` checks that it equals
+  `from_geo_model` (lith, fault, cell centres, cell volume, volume-fraction keys and
+  arrays).
 - **C1 fields before A1 lands.** A2 (`max_per_hole`) and A4 (`cross_validate(by='hole')`,
   declustering) read `getattr(samples, 'hole_id', None)` (likewise `length` and
   `weights`) and raise `ValueError` with a clear message when the field is needed and is
@@ -71,6 +78,8 @@ unfinished code.
   (`samples = ConditioningData(x, y, z, v); samples.hole_id = ...`), because the keyword
   does not exist until A1 lands. Until then `for_domain()` drops these attributes, so
   set them on the per-domain subset, or mask them yourself with the same domain mask.
+  **(Gate 1)** A1 has landed: pass `hole_id=`, `length=` and `weights=` as
+  `ConditioningData` keywords; `for_domain()` propagates them.
 - **Report evidence IDs** come from `contracts.REPORT_ITEM_IDS` (see "Report -> item
   ID"). Do not hardcode other IDs.
 
@@ -93,6 +102,29 @@ ConditioningData(x, y, z, values, *, hole_id=None, length=None, weights=None, na
 - `weights` are declustering weights, not kriging weights. `None` means equal weights.
 - Until A1 lands, other packages read these fields with `getattr` (see "Wave 1
   cross-package rule").
+- **Desurvey and survey conventions (Gate 1).** `DrillholeSamples.from_tables`
+  desurveys by minimum curvature. Survey azimuth is in degrees clockwise from +y; dip
+  is in degrees from horizontal, negative downward (-90 = vertical down). Extra collar
+  columns are ignored. Collar and survey are kept in `metadata['collar']` and
+  `metadata['survey']`. Datasets with positive-down dip flip the sign before calling
+  `from_tables` (a keyword-only `dip_convention` may be added later). E1's
+  `evaluation/drilling.py` uses the same convention; its tables round-trip through
+  `from_tables(..., domain_column='lith')` (`tests/test_integration_wave1.py`).
+  Without `domain_column`, every float-convertible assay column (including `lith`)
+  becomes a variable.
+- **Compositing (Gate 1).** Runs break at domain changes (with `break_on_domain`) and
+  also at gaps between intervals, so a residual is merged only within its run (same
+  hole, same domain, no gap). Give unsampled stretches as rows with NaN values to keep
+  a run continuous. Per-composite sampled length and weight per variable are in
+  `composites.metadata['sampled_length']` and `['sampled_weight']`. A composite's
+  `length` (`to - from_`) includes any unsampled stretch inside it, so
+  `to_conditioning_data(...).length` can overstate the support of a partly sampled
+  composite; metal is conserved through `sampled_weight`.
+- **`assign_domains(method='exact')` (Gate 1).** It reads engine output
+  (`solutions.octrees_output[0].outputs[-1]`, the custom-grid slice), because
+  `raw_arrays` exposes lith ids but not fault ids at custom points. Switch when gempy
+  exposes fault ids at custom points. It deep-copies the model and **switches gempy's
+  global backend to numpy**; see the ordering note under C3.
 
 ### C2. `PropertyField` appended fields (done in Wave 0, `property_estimation/kriging.py`)
 
@@ -109,6 +141,15 @@ class PropertyField:
 `gaussian_fields/results.py` builds it positionally with three arguments, and that still
 works.
 
+**`run_kriging` diagnostics (Gate 1).** `run_kriging` passes the samples' `hole_id` to
+`local_neighbor_indices` (so `max_per_hole` works), leaves a query with an empty
+neighbourhood NaN instead of sending it to GSTools, and fills `diagnostics` with the
+C6 per-cell counts `n_samples` and `n_holes` (with `mode='all'`, every sample of the
+domain group; NaN outside populated cells; `n_holes` NaN without `hole_id`) and
+`x_neighborhood`, a dict from the group label `'lith,fault;lith,fault'` to
+`Neighborhood.to_record()`. The empty-neighbourhood rule also applies to a plain
+`'range'` search that finds nothing.
+
 ### C3. `BlockModel` (owner A4, `property_estimation/block_model.py`)
 
 The stub signature is the contract. Key points:
@@ -116,7 +157,26 @@ The stub signature is the contract. Key points:
 - **Fields.** `extent`, `resolution`, `cell_centers (n_cells, 3)` (equal to
   `regular_grid.values`), `cell_volume` (m3), `lith`, `fault`,
   `volume_fraction: dict[DomainKey, (n_cells,)]`, `fields: dict[str, (n_cells,)]`,
-  `density` (t/m3 or `None`), `density_basis` (`'dry'`/`'wet'`), `masks`, `metadata`.
+  `density` (t/m3 or `None`), `density_basis` (`'dry'`/`'wet'`), `masks`, `metadata`,
+  and **(Gate 1)** `domain_density` (DomainKey -> t/m3 when density was set from a
+  per-domain mapping, else `None`).
+- **Masks (Gate 1).** `masks['above_topography']`: bool `(n_cells,)`, True above
+  topography (same polarity as `regular_grid.mask_topo`); every `volume_fraction` is 0
+  there. No other mask key is frozen.
+- **Units (Gate 1).** `add_field(name, values, *, unit=None)` and
+  `add_property_field(field_, name=None, *, unit=None)` write
+  `metadata['units'][name]`; tonnage reads grade units from there.
+- **Engine diagnostics (Gate 1).** `ConditionalGaussianField.diagnostics_for` returns
+  arrays over *active nodes*. `add_property_field` accepts only arrays with `n_cells`
+  values, so scatter them first with `scatter_active_nodes(values,
+  embedding.node_indices, n_cells)`. Per-cell diagnostics become fields
+  `'<name>:<key>'`; scalar ones go to `metadata['field_metadata'][name]`.
+- **Exact domains and supersampling order (Gate 1).**
+  `ConditioningData.assign_domains(method='exact')` switches gempy's global backend to
+  numpy, and `BlockModel.from_geo_model(supersample > 1)` refuses when the backend
+  changed since `compute_model`. For a model computed on torch, call
+  `BlockModel.from_geo_model` **before** `assign_domains(method='exact')`.
+  `make_geological_model` already computes with numpy.
 - **Construction.** Use `BlockModel.from_geo_model(geo_model, *, supersample=1)`.
   With `supersample=1`, `volume_fraction` is the 0/1 stair-step indicator. With
   `s > 1`, it is the fraction of `s**3` sub-points per cell. Fractions over all keys
@@ -134,10 +194,34 @@ The stub signature is the contract. Key points:
     default density.
   - Cells with zero fraction get 0 t even where density is NaN. Cells with a positive
     fraction and NaN density get NaN, so missing density is never hidden.
+  - **Amendment (Gate 1, A4 fix-up).** When density was set from a per-domain mapping
+    (`BlockModel.domain_density` is not `None`) and `density=` is not passed,
+    `cell_tonnes(domain=...)` returns `cell_volume * sum over the requested keys of
+    f_k * rho_k`. A cell gets NaN where a requested key has a positive fraction and no
+    (or NaN) density. `domain=None` gives the same result as the blended
+    `block_model.density`, and an explicit `density=` still overrides. Set density
+    through `set_density`: assigning `block_model.density` directly does not clear
+    `domain_density`. Without the amendment, per-domain tonnes in supersampled contact
+    cells were biased by a few percent.
   - Every module that needs tonnes (A4 `tonnage_grade`/`grade_tonnage_curve`, B2
     `proportion_tonnes`, C5 statement) calls `cell_tonnes`. B2's
     `assess_extrapolation` takes the same keyword-only `density=None` and raises
-    `ValueError` without a density.
+    `ValueError` without a density. **(Gate 1)** It also takes a keyword-only
+    `domain=None`, passed to `cell_tonnes` and to the volume fraction, and records
+    `metadata['max_distance_extrapolated_m']` (largest nearest-sample distance over the
+    extrapolated cells only) in the C6.7 payload.
+- **Tonnage (Gate 1).** `tonnage_grade(block_model, mask, grade, *, domain=None,
+  density=None, density_basis=None)`: `density_basis` is required when `density=` is
+  passed and the block model has no basis; without `density=`, a basis that differs
+  from the block model's raises `ValueError`. `grade_tonnage_curve` with realizations
+  records `support='point (cell centre)'` (no change of support), which overstates
+  selectivity compared with block-support units.
+- **Cut-off convention (Gate 1, frozen).** A cell is above a cut-off when
+  `grade >= cut-off` (`grade_tonnage_curve` records `cutoff_rule='grade >= cutoff'`).
+  `PropertyRealizations.probability_above(threshold, *, inclusive=False)` keeps its
+  strict default, so **Wave 2 always passes `inclusive=True`** when the threshold is a
+  cut-off. With default clamped tails (C4) realizations pile up exactly at the data
+  minimum and maximum, so the two conventions differ there.
 - **Active embedding nodes.** A geological-coordinate embedding
   (`LandmarkGeologicalEmbedding`, one per unit) indexes *active nodes*. Active node `i`
   is flat cell `embedding.node_indices[i]`, with
@@ -169,9 +253,21 @@ PropertyRealizations(values, domain_keys, seeds, transform=None, metadata={}, na
   - realization `r` of the result is realization `r` of every part;
   - `domain_keys` is the union; `seeds` is the first part's, and
     `metadata['part_seeds']` lists `{'domain_keys': [...], 'seeds': [...]}` per part.
-  - Draw each unit with its own base seed (for example from
-    `np.random.SeedSequence(master).spawn(n_units)`), so units never share a random
-    stream.
+  - `metadata['part_seeds']` entries may also carry `realization_index` (Gate 1).
+  - Draw each unit with its own base seed (for example
+    `property_estimation.realizations.spawn_unit_seeds(master, n_units)`, which turns
+    `SeedSequence(master).spawn(n_units)` into the integer seeds that `simulate(seed=)`
+    requires; record `master`), so units never share a random stream.
+- **Additions (Gate 1).** `PropertyRealizations.variance(*, ddof=1)`,
+  `PropertyRealizations.probability_above(threshold, *, inclusive=False)` (threshold
+  required; see the cut-off convention in C3), `NormalScoreTransform.from_dict` (the
+  inverse of `to_dict`) and `spawn_unit_seeds`.
+- **Normal-score tails (Gate 1).** By default `NormalScoreTransform` tails clamp to the
+  data range (`metadata['tails_source'] == 'data'`): `back` never goes beyond the
+  observed minimum and maximum, and `forward` raises `ValueError` for values outside
+  them (for example a held-out sample in cross-validation). Wave 2 passes explicit
+  `tails=(lower, upper)` wherever values beyond the data are needed (panel or
+  indicator work); the bounds are the user's choice, with no built-in value.
 
 ### C5. `DomainEnsemble` (owner B3; protocol `contracts.DomainEnsembleLike`)
 
@@ -185,6 +281,19 @@ PropertyRealizations(values, domain_keys, seeds, transform=None, metadata={}, na
   turns into an `ImportError`.
 - **Sample domains.** How sample domains are treated per realization is an explicit,
   recorded option: `sample_domains='reassign'` or `'logged'`.
+- **Perturbed runner (Gate 1).** `run_perturbed_ensemble(geo_model, perturb_fn,
+  n_realizations, *, seed, sample_domains, fixed_surface_points=None,
+  engine_config=None)`. Realization r uses `SeedSequence(seed, spawn_key=(r,))`.
+  `fixed_surface_points` (rows of `surface_points_copy`) are restored after
+  `perturb_fn`, so logged contacts stay fixed. `engine_config=None` means
+  numpy/float64/CPU, and **switches gempy's global backend to numpy**.
+  `sample_domains` is recorded in `metadata`; consumers use `lith_at` for
+  `'reassign'` and report `logged_mismatch` for `'logged'`. `'logged'` without
+  `fixed_surface_points` emits a `UserWarning` (not an error: fixed contacts cannot
+  guarantee zero mismatches at cell resolution). `DomainEnsemble.entropy(*, by='lith')`
+  takes a keyword-only option; the default is the contract's lith-frequency entropy.
+- **gempy_probability (Gate 1).** `from_gempy_probability` is plain numpy and works
+  without the package; only `cross_check_with_gempy_probability` imports it.
 
 ### C6. Diagnostics key names (`contracts.DiagnosticsKeys`)
 
@@ -208,6 +317,16 @@ Per-cell keys map to arrays shaped like the field and are listed in
 
 Metadata keys are scalars, listed in `METADATA_DIAGNOSTICS`: `estimation_method`,
 `support` (`'point'`/`'block'`), `n_features` (2F), and `nth_hole`.
+
+**Frozen estimation-method strings (Gate 1).** The engine path records
+`finite_feature_simple_kriging` (known mean, `unknown_mean_variance=None`) or
+`finite_feature_unknown_mean_kriging` (`unknown_mean_variance` set). Wave 2 consumers
+branch on them for the slope=NaN rule. GSTools-path strings are not frozen yet.
+
+**`local_spacing` scale (Gate 1).** B2's `local_spacing` is the mean distance from a
+cell centre to its `n_holes` nearest holes. On a square hole grid of spacing `s` with
+`n_holes=4` it is about `0.7 s` to `0.75 s`, so it is not on the same scale as
+`nominal_spacing`; rules that compare the two must account for that.
 
 Extra keys must start with `x_`. `validate_diagnostics(d, shape, allow_extra=)` checks a
 diagnostics dict.
@@ -315,8 +434,9 @@ to the total.
 
 - **Why the prefixes.** Table 1 Section 6 has items 6.1–6.4, which collide with clauses
   6.1–6.4.
-- **Optional roman suffix.** Some Table 1 sections, such as 1.0, have no roman
-  sub-items, so the suffix is optional. The suffix is any lower-case roman numeral
+- **Optional roman suffix.** Some IDs refer to a whole Table 1 section, such as
+  `T1-4.3` or `T1-1.0`, so the roman suffix is optional (Gate 1 rewording: section 1.0
+  does have roman items). The suffix is any lower-case roman numeral
   (the coal part of Table 1 reaches `(xxii)`); `()` is invalid.
 - **`X-` namespace.** This was added in Wave 0, beyond the plan's C11, for evidence
   with no counterpart item, such as synthetic evaluation metrics. Software versions
@@ -335,9 +455,9 @@ not changed silently.
 | Producer (owner) | Item IDs | Our paraphrase |
 |---|---|---|
 | `CappingReport`, `CompositingReport` (A1) | `T1-4.2(ii)` | Estimation approach and key choices |
-| `TonnageGrade` (A4) | `T1-4.2(ii)`, `T1-3.7(i)` | Estimation approach; density method and basis |
+| `TonnageGrade` (A4) | `T1-4.2(ii)`, `T1-3.7(i)`, `T1-3.7(iv)` (Gate 1) | Estimation approach; density method; dry/wet basis |
 | `GradeTonnageCurve` (A4) | `T1-4.3(i)` | Geological inputs to the extraction test |
-| `GlobalMeanCheck`, `CrossValidationResult` (A4) | `T1-4.2(v)` | Checks of the model against samples |
+| `GlobalMeanCheck`, `CrossValidationResult`, `SwathResult` (Gate 1) (A4) | `T1-4.2(v)` | Checks of the model against samples |
 | `RunRecord.software_versions` (B1) | `T1-4.2(iv)` | Software, versions and run parameters |
 | `SpacingResult` (B2) | `T1-3.1(vi)` | Whether drill spacing supports continuity |
 | `ExtrapolationReport` (B2) | `C6.7`, `T1-4.2(ii)` | Extrapolated share of Inferred; extrapolation distance |
@@ -345,13 +465,17 @@ not changed silently.
 | indicator and panel reports (C1) | `T1-4.4(i)` | Grounds for the confidence categories |
 | `ClassificationResult` (C2) | `T1-4.4(i)` | Grounds for the confidence categories |
 | `RPEEEResult` (C3/C4) | `T1-4.3` | Extraction-prospects section (C3 may refine) |
-| statement (C5) | `T1-4.5(v)`, `T1-4.5(vii)` | Split by source; tonnage reference point |
+| statement (C5) | `T1-4.5(v)`, `T1-4.5(vi)` (Gate 1), `T1-4.5(vii)` | Split by source; change since last estimate; tonnage reference point |
+| `wording.check_terms` (C5 profile, Gate 1) | `C6.19` | Words to avoid in the statement |
+| `rounding` (C5 profile, Gate 1) | `C6.22` | Rounding and qualifying reported figures |
 | multivariate (C7) | `T1-4.2(iii)` | Relations assumed between variables |
 | evaluation (E1, E2, F3) | `X-evaluation-metrics` | No counterpart item |
 
 A report that emits two IDs emits one item per ID, in the order listed. A new report,
 or a refinement such as RPEEE roman items, is added to `REPORT_ITEM_IDS` at a wave
-gate.
+gate. `T1-4.1(i)` (geological model) has no producer; record it as a CP note through
+`RunRecord.add`. `contracts.jsonable` (Gate 1) is the public form of the JSON
+conversion used by `EvidenceItem.to_dict`.
 
 ### C12. Test fixtures and verify helper (`tests/verify_helper.py`, `tests/conftest.py`)
 
@@ -441,6 +565,35 @@ rule). The
 values used are recorded in the estimate's metadata. `n_samples`/`n_holes` (C6) count
 the samples the neighbourhood selects.
 
+**Neighbourhood semantics (Gate 1, as implemented).**
+
+- `octants`: maximum samples per octant. Octants are taken in the model's isometrised
+  frame (principal axes); a sample on an axis plane counts in the non-negative octant.
+- `min_samples`: a query whose search selects fewer samples (after every cap) gets an
+  empty index array, and `run_kriging` leaves it NaN.
+- `max_per_hole`: closest-first cap per hole; needs `hole_id` (`ValueError` without).
+- The extras raise `ValueError` with `mode='all'`. In `'n_closest'` the caps are
+  applied greedily in order of isometrised distance and the `n` closest admissible
+  samples are kept; in `'range'` every admissible sample within `radius` is kept.
+  Distance ties follow KD-tree order.
+- `Neighborhood.to_record()` and `neighborhood.neighborhood_counts()` give the record
+  and the C6 counts; `run_kriging` stores both (see C2).
+
+**Unknown-mean caveats (Gate 1).**
+
+- In a component without observations (for example an empty fault block) the
+  unknown-mean estimator has weights 0, mean = prior mean, variance = prior + v and
+  `kriging_efficiency = -v/prior`, and its draws carry a constant offset with standard
+  deviation `sqrt(v)`. A straddling block picks up `w_c**2 (prior + v)` from it.
+  Consumers mask such components, or condition only where data exist.
+- **Normal-score simulation uses the known-mean path** (`unknown_mean_variance=None`,
+  mean 0). An unknown mean pushes the latent variance above 1, and the back-transform
+  then piles values up in the tails.
+- New public surface: `ConditionalGaussianField.estimation_method` and `n_features`,
+  `diagnostics_for(..., chunk_size=)`, metadata keys `unknown_mean_variance`,
+  `n_features` and `estimation_method` on conditional results, and per-component
+  `'mean_information'` in `posterior.diagnostics` when the switch is set.
+
 ## Spike findings (Wave 0)
 
 1. **GSTools 1.7 CovModel.** Construct the model as
@@ -481,11 +634,30 @@ the samples the neighbourhood selects.
    uses private attributes (`_blocks`, `_basis`, `_component_ids`); A2's public methods
    replace that usage.
 
+## Gate 1 notes for Wave 2 and evaluation
+
+- **E2/F3 evaluation.** The truth comes from the same finite-feature simulator family
+  as the in-house estimator, with zero nugget. Use a different `basis_seed` and/or
+  `n_frequencies` for the estimator than for the truth, and use `assay_noise` when
+  drilling; otherwise coverage results are optimistic. With a 40 m range on the 100 m
+  model, single-realization statistics fluctuate strongly (empirical grade–density
+  correlation 0.70 and 0.83 for a target of 0.6), so average over truth seeds.
+- **Fault contacts.** Vertical holes never cross the vertical fault of the faulted
+  model, so fault contacts only appear with inclined holes.
+- **Sampling support.** E1 drills point-in-cell values (the truth at the cell holding
+  the interval midpoint). Add interval averaging only if E2 uses samples longer than a
+  cell.
+- **C5 rounding.** `round_sig` returns Decimals in exponent form (`1.1E+7`); use
+  `format(x, 'f')` or the `format_*` helpers. B1 ships no contained-metal helper:
+  computing contained metal from unrounded values (C10) is still C5's job.
+
 ## Environment notes
 
 - **Baseline suite.** Run
   `~/.venv/2025/bin/python -m pytest gempy_plugins -q -p no:cacheprovider --ignore=gempy_plugins/archive`.
-  It gives 154 passed and 4 skipped. Without `--ignore`, collection stops at
+  The Wave 0 tip gave 204 passed, 4 skipped; the stacked Wave 1 tip gave 465 passed,
+  5 skipped; after the Wave 1 integration it gives **476 passed, 5 skipped** (the
+  Wave 2 baseline). Without `--ignore`, collection stops at
   `archive/map2gempy/tests/test_map2loop.py` (`ModuleNotFoundError: gempy.core.grid_modules`).
 - **gempy_probability** fails to import in `~/.venv/2025` (arviz 1.x expects a
   different matplotlib). B3 must keep it optional and test the adapter with plain

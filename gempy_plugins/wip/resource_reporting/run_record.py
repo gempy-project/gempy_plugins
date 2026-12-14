@@ -123,7 +123,11 @@ class RunRecord:
 
     @classmethod
     def from_json(cls, source: Union[str, Path]) -> 'RunRecord':
-        """Rebuild a record from ``to_json`` output: JSON text, or the path of a JSON file."""
+        """Rebuild a record from ``to_json`` output: JSON text, or the path of a JSON file.
+
+        A ``Path``, or a string whose first non-blank character is not ``{``, is read as
+        a file path; any other string is parsed as JSON text.
+        """
         if isinstance(source, Path) or not str(source).lstrip().startswith('{'):
             source = Path(source).read_text(encoding='utf-8')
         data = json.loads(source)

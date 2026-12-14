@@ -244,7 +244,12 @@ class DomainEnsemble:
     # ------------------------------------------------------------------
 
     def to_evidence(self) -> List[EvidenceItem]:
-        """One item per ID in ``REPORT_ITEM_IDS['geological_uncertainty.DomainEnsemble']``."""
+        """One item per ID in ``REPORT_ITEM_IDS['geological_uncertainty.DomainEnsemble']``.
+
+        ``domain_volume_range_m3`` multiplies the scalar ``cell_volume`` by cell counts
+        over every id in the ensemble, so it includes any 'no material' id (cells above
+        topography); ignore that entry or pass an ensemble without such cells.
+        """
         meta = self.metadata
         lith_entropy = self.entropy()
         disagreement = self.most_likely_probability() < 1.  # cells where realizations differ

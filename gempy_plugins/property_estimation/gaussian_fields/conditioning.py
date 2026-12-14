@@ -65,8 +65,9 @@ class ConditionalGaussianField:
 
     **Finite-feature accuracy.** Conditioning is exact for the simulator's finite
     ``n_features = 2F`` covariance (``simulator.finite_covariance``), which only
-    approximates the target ``GaussianCovariance`` with Monte Carlo error that decays
-    roughly like ``1 / sqrt(F)``. In the reference test (6 by 5 node plane, length scale
+    approximates the target ``GaussianCovariance`` with a Monte Carlo error that shrinks
+    as ``F`` grows; the empirical table below shows how fast, with no rate implied
+    beyond it. In the reference test (6 by 5 node plane, length scale
     2, variance 3 so prior sd 1.73, five exact observations 2.5 to 6.7 apart with
     values spanning 3.5, five basis seeds) the mean absolute error over the nodes
     against exact kriging with the target covariance was, for the posterior mean

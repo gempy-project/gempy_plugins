@@ -202,6 +202,14 @@ def _inside_hull(points: np.ndarray, samples: np.ndarray):
     return triangulation.find_simplex(points) >= 0, False
 
 
+def _domain_record(domain) -> Union[str, List[List[int]]]:
+    """``'all'`` for ``domain=None``, else the domain key(s) as ``[[lith, fault], ...]`` (as in tonnage)."""
+    if domain is None:
+        return 'all'
+    keys = list(domain) if len(domain) and isinstance(domain[0], tuple) else [domain]
+    return [[int(k[0]), int(k[1])] for k in keys]
+
+
 def assess_extrapolation(block_model: 'BlockModel', sample_xyz: np.ndarray, mask: np.ndarray, *, basis: str,
                          nominal_spacing: Optional[float], factor: Optional[float],
                          metric: Optional[Callable[[np.ndarray], np.ndarray]] = None,
@@ -226,7 +234,7 @@ def assess_extrapolation(block_model: 'BlockModel', sample_xyz: np.ndarray, mask
     cells only (NaN when none is extrapolated). An empty mask, or one with zero tonnes,
     gives NaN proportions.
     """
-    from gempy_plugins.property_estimation.tonnage import _domain_record, cell_tonnes
+    from gempy_plugins.property_estimation.tonnage import cell_tonnes
 
     if basis not in BASES:
         raise ValueError(f"basis must be one of {list(BASES)}, got {basis!r}")

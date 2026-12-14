@@ -58,6 +58,12 @@ def round_sig(value: Union[float, Decimal, int], sf: int) -> Decimal:
     ``round_sig(10_863_000, 2) == Decimal('1.1E+7')`` (equal to ``11000000``) and
     ``round_sig(1_000_000, 2)`` keeps the trailing zero (``1.0E+6``). Zero returns
     ``Decimal('0')``. Raises ``ValueError`` for NaN, infinity or ``sf < 1``.
+
+    The result always carries ``sf`` digits, even when the input has fewer
+    (``round_sig(1234, 6) == Decimal('1234.00')``). A float is read through
+    ``repr(float(value))``, so a numpy ``float32`` is rounded from its float64 value,
+    not from the digits it prints (``np.float32(2.675)`` is 2.67499995... and rounds
+    to 2.67 at 3 sf); pass a ``Decimal`` or ``str``-exact value when ties matter.
     """
     sf = _check_sf(sf)
     decimal = _to_decimal(value)

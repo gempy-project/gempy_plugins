@@ -203,7 +203,10 @@ class DrillholeSamples:
 
         Rows where ``variable`` is NaN (unsampled) are dropped. ``hole_id`` and
         ``length`` come from the intervals, ``weights`` is ``None`` (equal weights) and
-        ``name`` is ``variable``.
+        ``name`` is ``variable``. For composites, ``length`` is ``to - from_`` and
+        includes any unsampled stretch inside the composite, so it can overstate the
+        support of a partly sampled composite; the sampled length per variable is in
+        ``metadata['sampled_length']`` (see ``compositing``).
         """
         from gempy_plugins.property_estimation.conditioning_data import ConditioningData
 

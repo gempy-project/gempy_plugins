@@ -192,6 +192,13 @@ def test_domain_volume_fraction_and_cell_tonnes():
     np.testing.assert_allclose(tonnes, [4, 4, 0, 0, 0, 0])          # NaN density outside the domain is ignored
     assert np.isnan(cell_tonnes(model)[3]) and cell_tonnes(model)[5] == 0   # but never hidden inside it
     np.testing.assert_allclose(cell_tonnes(model, domain=(1, 0), density=1.), [2, 2, 0, 0, 0, 0])  # argument wins
+    # Gate 1 C3 amendment: a per-domain density mapping weights each key's fraction by its own density
+    model = _direct_block_model()
+    model.set_density({(1, 0): 2., (2, 0): 3., (3, 0): 4.}, basis='dry')
+    assert cell_tonnes(model, domain=(2, 0))[4] == pytest.approx(2 * .25 * 3)
+    assert cell_tonnes(model, domain=(3, 0))[4] == pytest.approx(2 * .75 * 4)
+    assert cell_tonnes(model)[4] == pytest.approx(2 * (.25 * 3 + .75 * 4))
+    assert cell_tonnes(model, domain=(2, 0), density=1.)[4] == pytest.approx(2 * .25)    # argument still wins
 
 
 def test_domain_ensemble_stub_satisfies_protocol():
