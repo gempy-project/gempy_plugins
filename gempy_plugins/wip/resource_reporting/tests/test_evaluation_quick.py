@@ -57,6 +57,7 @@ def test_quick_sanity_gate(quick_config, quick_result):
 
 def test_quick_metrics_are_present_and_finite(quick_result):
     design = quick_result.aggregates['designs']['a/2']
+    assert 'true_domain/matched_basis_oracle_control' in pipeline.ARMS
     for arm in pipeline.ARMS:
         for level in ('0.5', '0.8', '0.9'):
             assert math.isfinite(design['m1'][arm][level]['replicate_mean']), (arm, level)
@@ -78,11 +79,14 @@ def test_outputs_and_wording(quick_result, tmp_path):
     assert 'strict=False, absolute=False' in text
     for label in ('CP-defined for this synthetic example', 'an industry convention, used for illustration only'):
         assert label in text
-    standard = 'PE' + 'RC'                     # labels assembled so the audit grep finds none in this file
-    for forbidden in (f"{standard}-compliant", f"{standard} compliant", f"{standard} classification"):
+    standard, stem = 'PE' + 'RC', 'com' + 'pliant'   # assembled so the wording audits find none in this file
+    for forbidden in (f"{standard}-{stem}", f"{standard} {stem}", f"{standard} classification"):
         assert forbidden.lower() not in text.lower()
     from gempy_plugins.wip.resource_reporting.standards.perc_2021.wording import check_terms
     assert check_terms(text) == []
     record = json.loads(paths['run_record'].read_text())
     item_ids = {item['item_id'] for item in record['items']}
     assert item_ids == {'T1-4.2(iv)', 'X-evaluation-metrics'}
+    evidence = quick_result.to_evidence()
+    assert len(evidence) == len(quick_result.reports)
+    assert {item.item_id for item in evidence} == {'X-evaluation-metrics'}

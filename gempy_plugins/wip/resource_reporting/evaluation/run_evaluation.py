@@ -7,8 +7,8 @@ Usage::
 Writes to ``<dir>``: ``RESULTS.md`` (the report; ``evaluation/RESULTS.md`` in the
 repository is a verbatim copy from a ``full`` run), ``results.json`` (aggregates and
 per-replicate summaries), ``metrics_reports.md`` (every E2 result in full) and
-``run_record.json`` (a ``RunRecord`` extended with the ``MetricsReport`` objects only,
-plus software versions). Offline. Not a compliance tool.
+``run_record.json`` (a ``RunRecord`` extended with ``EvaluationResult.to_evidence()``,
+i.e. the ``MetricsReport`` items only, plus software versions). Offline. Not a compliance tool.
 """
 from __future__ import annotations
 
@@ -409,7 +409,7 @@ def render_results_markdown(result: pipeline.EvaluationResult, *, command: str) 
     # -- caveats ------------------------------------------------------------------------------------
     add('## Caveats')
     add('')
-    for line in _CAVEATS:
+    for line in _caveats(result):
         add(f"- {line}")
     add('')
     add('## Configuration (verbatim)')
@@ -425,7 +425,9 @@ _CAVEATS = (
     'zero nugget). Each truth is one draw of a finite-feature field (its own basis seed and n_frequencies), '
     'so its realised covariance differs from the nominal Gaussian model that the "true variogram" arms use; '
     'the estimator uses another basis seed and basis size and noisy assays. The matched-basis control '
-    'shows how much of the under-coverage comes from that mismatch. Real grades add a nugget, non-Gaussian '
+    'shows how much of the under-coverage comes from that mismatch, and the matched-basis oracle control '
+    '(truth basis and the known lognormal law) whether the harness reaches nominal coverage once both the '
+    'basis and the transform match. Real grades add a nugget, non-Gaussian '
     'continuity and non-stationarity, which this study does not have.',
     'The estimator works on Euclidean cell centres, the metric of the truth; geological-coordinate embeddings '
     'are not evaluated here.',
@@ -433,7 +435,6 @@ _CAVEATS = (
     'has very few holes (the model is 40 m wide in y).',
     'Samples are point values at cell centres (sample length = cell height); panels average cell-centre '
     'realizations, so panel support is exact but the cell support is point support.',
-    'At a/4 the hole spacing equals the cell size, so every column is drilled.',
     'Logged contacts are exact cell-face crossings of the truth, so at a/4 (every column drilled) the '
     're-interpolated domain equals the true one and M5 and M6 are trivially perfect there.',
     'Panel intervals carry only the uncertainty in the realizations: the fixed-domain arms ignore geological '
@@ -448,6 +449,69 @@ _CAVEATS = (
     'M4 checks the extrapolation computation against closed forms only; what counts as extrapolated remains the '
     'Competent Person\'s definition.',
 )
+
+
+#: Share of true-domain cells holding a sample at or above which a design is called saturated
+#: in the generated caveat (a reporting choice for this synthetic study, not a recommended value).
+_SATURATED_SHARE = 0.9
+
+
+def _caveats(result: pipeline.EvaluationResult) -> List[str]:
+    """The fixed caveats plus one generated from the sample density of each design."""
+    config, agg = result.config, result.aggregates
+    shares, saturated = [], []
+    for design in config['designs']:
+        a = agg['designs'][design['name']]
+        share = a.get('sample_cell_share') or {}
+        if not share.get('n'):
+            continue
+        shares.append(f"{design['name']} {_f(share['mean'], 2)} ({_f(a['samples']['mean'], 0)} samples for "
+                      f"{_f(a['cells_true']['mean'], 0)} cells)")
+        if share['mean'] >= _SATURATED_SHARE:
+            saturated.append(design['name'])
+    lines = list(_CAVEATS)
+    if shares:
+        line = ('Samples logged in the unit per cell of the true mineralised domain, mean over replicates (one '
+                'sample per cell crossed, since the sample length is the cell height): ' + ', '.join(shares) + '.')
+        if saturated:
+            line += (f" At {', '.join(saturated)} (share at least {_SATURATED_SHARE:g}) nearly every cell of the "
+                     'domain holds a sample, so M1, M2 and M7 there test the filtering of assay noise, not '
+                     'interpolation.')
+        lines.insert(4, line)
+    return lines
+
+
+def _ensemble_dispersion(agg: dict) -> Optional[str]:
+    """One line on the pooled reliability bins of the domain probability, or ``None``."""
+    rel = agg.get('m5_all_designs')
+    if not rel:
+        return None
+    edges, count = rel['bin_edges'], rel['count']
+    forecast, observed = rel['mean_forecast'], rel['observed_frequency']
+    low, high = rel['ci_low'], rel['ci_high']
+    inner = [i for i in range(len(count)) if count[i] and edges[i] > 0 and edges[i + 1] < 1
+             and all(v is not None and math.isfinite(v) for v in (forecast[i], observed[i], low[i], high[i]))]
+    above = [i for i in inner if forecast[i] >= 0.5]
+    below = [i for i in inner if forecast[i] < 0.5]
+    if not above or not below:
+        return None
+    too_high = [i for i in above if high[i] < forecast[i]]      # observed below forecast
+    too_low = [i for i in below if low[i] > forecast[i]]        # observed above forecast
+
+    def busiest(bins):
+        i = max(bins, key=lambda j: count[j])
+        return (f"[{edges[i]:g}, {edges[i + 1]:g}): {int(count[i])} cells, forecast {_f(forecast[i])}, "
+                f"observed {_f(observed[i])}")
+
+    text = (f"Domain probability, every design pooled: in {len(too_high)} of {len(above)} interior bins with a mean "
+            f"forecast of at least 0.5 the observed frequency lies below the forecast (CI excludes it)"
+            + (f", most populated {busiest(too_high)}" if too_high else '')
+            + f"; in {len(too_low)} of {len(below)} interior bins below 0.5 it lies above"
+            + (f", most populated {busiest(too_low)}" if too_low else '') + '.')
+    if too_high and too_low and len(too_high) + len(too_low) > (len(above) + len(below)) / 2:
+        text += (' The tilt-only geological ensemble is under-dispersed: its probabilities are too close to 0 '
+                 'and 1, so it understates geological uncertainty.')
+    return text
 
 
 def _observations(result: pipeline.EvaluationResult) -> List[str]:
@@ -481,6 +545,8 @@ def _observations(result: pipeline.EvaluationResult) -> List[str]:
     for arm, what in (('true_domain/true_variogram_dense_basis', 'denser estimator basis'),
                       ('true_domain/true_variogram_oracle_transform', 'oracle transform'),
                       ('true_domain/matched_basis_control', 'matched-basis control (truth basis)'),
+                      ('true_domain/matched_basis_oracle_control',
+                       'matched-basis oracle control (truth basis and oracle transform)'),
                       ('true_domain/fitted_variogram', 'fitted variogram')):
         parts = []
         for design in config['designs']:
@@ -518,6 +584,9 @@ def _observations(result: pipeline.EvaluationResult) -> List[str]:
               < (agg['designs'][dn['name']].get('m5') or {}).get('brier_deterministic', {}).get('mean', math.nan)]
     lines.append('Domain probability: the ensemble Brier score is below the deterministic one at '
                  f"{', '.join(better) or 'no design'}.")
+    dispersion = _ensemble_dispersion(agg)
+    if dispersion:
+        lines.append(dispersion)
     worst = max((abs(r['difference']) for r in result.m4.rows), default=math.nan)
     lines.append(f"M4: largest |computed - expected| extrapolated share {_f(worst, 4)}.")
     n_failed = len(agg['failures'])
@@ -538,8 +607,7 @@ def write_outputs(result: pipeline.EvaluationResult, out_dir: Path, *, command: 
     paths['metrics_md'].write_text('\n'.join(report.to_markdown() for report in result.reports))
     record = RunRecord(f"resource_reporting synthetic evaluation ({result.config['name']})")
     record.software_versions(list(pipeline._PACKAGES))
-    for report in result.reports:
-        record.extend(report)
+    record.extend(result)
     record.to_json(str(paths['run_record']))
     return paths
 

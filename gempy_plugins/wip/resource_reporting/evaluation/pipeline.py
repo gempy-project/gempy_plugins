@@ -47,13 +47,15 @@ One replicate (a truth seed and a drilling design)
    normal scores (grid search, Cressie weights, sill 1); fewer than three lag bins with
    enough pairs is a recorded fit failure and that arm is skipped for the replicate.
 
-Metrics (E2): M1 panel coverage at the configured levels for eight arms (``ARMS``): on
+Metrics (E2): M1 panel coverage at the configured levels for nine arms (``ARMS``): on
 the true domain with the true variogram, the same with a denser estimator basis
 (``n_frequencies_dense``), the same with the truth's own lognormal law instead of the
 normal scores of the samples (an oracle that isolates the transform), a matched-basis
 control (the truth's own basis seed and ``n_frequencies``, so the estimator's
 finite-feature covariance equals the truth's realised one; a circular control, not an
-evaluation of the estimator), and with the fitted variogram; on the re-interpolated domain, grade on cells inside both domains;
+evaluation of the estimator), the matched-basis control with the oracle transform as well
+(both mismatches removed: a check that the engine, the panel intervals and the harness
+reach nominal coverage when nothing is mis-specified), and with the fitted variogram; on the re-interpolated domain, grade on cells inside both domains;
 and panel content (m3 x grade) with the re-interpolated domain fixed and with the
 domain varying over the geological ensemble; M2 Spearman rank of each indicator against the absolute error of
 the kriged estimate; M3 error by category for each example criteria set
@@ -80,7 +82,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ..contracts import CATEGORY_ORDER, Category, jsonable
+from ..contracts import CATEGORY_ORDER, Category, EvidenceItem, jsonable
 from .metrics import (
     MetricsReport, brier_score, compare_grade_tonnage, error_by_category, grade_tonnage_arrays,
     indicator_error_correlation, interval_coverage, pool_coverage, probability_reliability, spearman_rank,
@@ -96,7 +98,7 @@ CONFIG_DIR = Path(__file__).parent / 'configs'
 #: M1 arms, in reporting order.
 ARMS = ('true_domain/true_variogram', 'true_domain/true_variogram_dense_basis',
         'true_domain/true_variogram_oracle_transform', 'true_domain/matched_basis_control',
-        'true_domain/fitted_variogram', 'reinterpolated/true_variogram',
+        'true_domain/matched_basis_oracle_control', 'true_domain/fitted_variogram', 'reinterpolated/true_variogram',
         'content/fixed_geology', 'content/geological_ensemble')
 ARM_TEXT = {
     'true_domain/true_variogram': 'Truth domain, true variogram: panel grade (grade uncertainty only)',
@@ -108,6 +110,9 @@ ARM_TEXT = {
     'true_domain/matched_basis_control': 'Control, truth domain: the truth\'s own basis seed and n_frequencies '
                                          '(the estimator covariance equals the truth\'s realised finite-feature '
                                          'covariance; circular, not an evaluation of the estimator): panel grade',
+    'true_domain/matched_basis_oracle_control': 'Control, truth domain: the truth\'s own basis and the oracle '
+                                                'transform (no basis or transform mismatch; a harness check, not '
+                                                'an evaluation of the estimator): panel grade',
     'true_domain/fitted_variogram': 'Truth domain, fitted variogram: panel grade',
     'reinterpolated/true_variogram': 'Re-interpolated domain, true variogram: panel grade on cells inside both '
                                      'the estimated and the true domain',
@@ -577,9 +582,14 @@ def _replicate_body(config: dict, design: dict, design_index: int, truth_seed: i
     variants['true_domain/true_variogram_oracle_transform'] = (
         ls_true, 1., math.log1p(cv ** 2) / float(config['truth']['log_std']) ** 2, dict(sim_kwargs, transform=oracle))
     scores_by_arm = {'true_domain/true_variogram_oracle_transform': oracle.forward(grade)}
-    variants['true_domain/matched_basis_control'] = (
-        ls_true, 1., noise_ns, dict(sim_kwargs, n_frequencies=int(truth.covariance['n_frequencies']),
-                                    basis_seed=int(truth.covariance['basis_seed'])))
+    truth_basis = dict(n_frequencies=int(truth.covariance['n_frequencies']),
+                       basis_seed=int(truth.covariance['basis_seed']))
+    variants['true_domain/matched_basis_control'] = (ls_true, 1., noise_ns, dict(sim_kwargs, **truth_basis))
+    variants['true_domain/matched_basis_oracle_control'] = (
+        ls_true, 1., variants['true_domain/true_variogram_oracle_transform'][2],
+        dict(sim_kwargs, transform=oracle, **truth_basis))
+    scores_by_arm['true_domain/matched_basis_oracle_control'] = scores_by_arm[
+        'true_domain/true_variogram_oracle_transform']
     if fit['status'] == 'ok':
         variants['true_domain/fitted_variogram'] = (fit['length_scale'], 1. - fit['nugget'],
                                                     max(fit['nugget'], noise_ns), sim_kwargs)
@@ -885,6 +895,10 @@ class EvaluationResult:
                     references=jsonable([{k: v for k, v in r.items() if k != 'seconds'} for r in self.references]),
                     volatile=jsonable(self.volatile))
 
+    def to_evidence(self) -> List[EvidenceItem]:
+        """Every ``MetricsReport``'s items (``X-evaluation-metrics``), in report order."""
+        return [item for report in self.reports for item in report.to_evidence()]
+
 
 def deterministic_view(result_dict: dict) -> dict:
     """``EvaluationResult.to_dict()`` without the volatile part (timings, versions, run id)."""
@@ -1017,7 +1031,11 @@ def aggregate(config: dict, replicates: List[dict], references: List[dict], m4: 
                                                           seeds_failed=[r['truth_seed'] for r in failed]))
         agg: Dict[str, Any] = dict(n_requested=len(reps), n_ok=len(ok), n_failed=len(failed),
                                    drilling=_mean_sd([r['drilling']['n_holes_in_unit'] for r in ok]),
-                                   samples=_mean_sd([r['drilling']['n_samples_in_unit'] for r in ok]))
+                                   samples=_mean_sd([r['drilling']['n_samples_in_unit'] for r in ok]),
+                                   cells_true=_mean_sd([r['geology']['cells_true'] for r in ok]),
+                                   sample_cell_share=_mean_sd([r['drilling']['n_samples_in_unit']
+                                                               / r['geology']['cells_true'] for r in ok
+                                                               if r['geology']['cells_true']]))
         # M1
         m1 = {}
         for arm in ARMS:
