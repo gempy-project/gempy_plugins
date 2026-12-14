@@ -43,6 +43,7 @@ _ITEMS: Tuple[Tuple[str, str, str, Tuple[str, ...], bool], ...] = (
      ('spacing.local_spacing', 'spacing.nominal_spacing'), True),
     ('T1-3.6', '3.6', 'QA/QC checks on sampling and assays', (), False),
     ('T1-3.7(i)', '3.7', 'How density was measured and sampled', ('BlockModel.set_density',), True),
+    ('T1-3.7(iv)', '3.7', 'Density basis: moisture, voids, dry or wet', ('BlockModel.set_density',), True),
     ('T1-4.1(i)', '4.1', 'Geological model build and its assumptions', ('gempy.compute_model',), True),
     ('T1-4.1(v)', '4.1', 'Other geological interpretations and their impact', (), True),
     ('T1-4.2(ii)', '4.2', 'Estimation choices: capping, compositing, domains, extrapolation', (), True),

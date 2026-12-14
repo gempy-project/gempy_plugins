@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Union
 
-from .contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind, Report, _jsonable, validate_item_id
+from .contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind, Report, jsonable, validate_item_id
 
 #: Packages recorded by ``software_versions()`` when ``packages`` is None (distribution
 #: names for ``importlib.metadata``; packages that are not installed are recorded as None).
@@ -112,7 +112,7 @@ class RunRecord:
     # -- serialising ----------------------------------------------------------
 
     def to_dict(self) -> Dict[str, Any]:
-        return dict(title=self.title, metadata=_jsonable(self.metadata), items=[i.to_dict() for i in self.items])
+        return dict(title=self.title, metadata=jsonable(self.metadata), items=[i.to_dict() for i in self.items])
 
     def to_json(self, path: Optional[str] = None) -> str:
         """Deterministic JSON text (sorted keys, indent 2); also written to ``path`` if given."""
@@ -138,7 +138,7 @@ class RunRecord:
         Also written to ``path`` if given.
         """
         lines = [f"# {self.title}", "", f"_{_DISCLAIMER}_", ""]
-        metadata = _jsonable(self.metadata)
+        metadata = jsonable(self.metadata)
         if metadata:
             lines += ["| Key | Value |", "|---|---|"]
             lines += [f"| {key} | {_cell(value)} |" for key, value in sorted(metadata.items())]

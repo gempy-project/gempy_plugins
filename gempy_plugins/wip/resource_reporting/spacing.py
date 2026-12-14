@@ -203,8 +203,9 @@ def hole_reference_points(samples: Any, *, point: str, mask: Optional[np.ndarray
         raise ValueError(f"point must be one of {list(REFERENCE_POINTS)}, got {point!r}")
     hole_id = getattr(samples, 'hole_id', None)
     if hole_id is None:
-        raise ValueError("samples.hole_id is required to group samples by hole; set it (e.g. "
-                         "samples.hole_id = ids) before calling hole_reference_points")
+        raise ValueError("samples.hole_id is required to group samples by hole; build the samples with "
+                         "ConditioningData(..., hole_id=ids) (or DrillholeSamples) before calling "
+                         "hole_reference_points")
     xyz = _sample_xyz(samples)
     hole_id = np.asarray(hole_id)
     if hole_id.shape != (len(xyz),):
