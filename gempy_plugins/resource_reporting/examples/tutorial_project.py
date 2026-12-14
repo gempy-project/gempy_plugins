@@ -45,7 +45,8 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 
-__all__ = ['CHOICES', 'STAGES', 'CopperProject', 'copper_project', 'merge_campaigns']
+__all__ = ['CHOICES', 'STAGES', 'WEST', 'EAST', 'SECTION', 'SAMPLE_WINDOW_M', 'FAULT_BLOCK_BOUNDARY_X_M',
+           'DOMAIN_COLORS', 'CopperProject', 'copper_project', 'merge_campaigns']
 
 STAGES = ('tables', 'samples', 'composites', 'block_model', 'estimate', 'realizations', 'ensemble', 'indicators',
           'classification', 'extraction')
@@ -62,7 +63,8 @@ CHOICES: Dict[str, Any] = dict(
     # data handling
     composite_length_m=5.0, composite_min_fraction=0.5,
     cap_candidates_pct=(1.9, 2.1, 2.3), cap_pct=2.1,
-    decluster_cell_m=(20.0, 20.0, 10.0), decluster_curve_m=(5.0, 10.0, 20.0, 40.0),
+    decluster_cell_m=(20.0, 20.0, 10.0),      # one grid origin (weights are origin-sensitive with ~50 composites)
+    decluster_curve_m=(4., 6., 8., 10., 15., 20., 25., 30., 40., 50., 60.),   # horizontal sizes, shape (1, 1, 0.5)
     # estimation
     anisotropy_ratio=2.0, length_scale_m=9.0,
     nugget_fraction=0.3,                      # nugget share of the total variance (the rest is structured)
@@ -80,6 +82,7 @@ CHOICES: Dict[str, Any] = dict(
     inferred_dist_m=40.0, smoothing_passes=1, smoothing_connectivity=6, min_patch_m3=1000.0,
     # economic-extraction test (illustrative numbers, not market data)
     cutoff_pct=0.4, previous_cutoff_pct=0.5,
+    gt_cutoffs_pct=tuple(round(0.1 * k, 1) for k in range(21)),   # grade-tonnage curve points, 0 to 2 %
     economics=dict(price=7000.0, recovery=0.85, mining_cost=6.0, processing_cost=20.0, selling_cost=600.0,
                    revenue_factor=1.0, slope_deg=40.0),
     min_contiguous_m3=1000.0, contiguity_connectivity='face',
@@ -89,6 +92,17 @@ CHOICES: Dict[str, Any] = dict(
 )
 
 WEST, EAST = 'lower unit, west block', 'lower unit, east block'
+
+#: Section drawn by the tutorials' figures: the centre of the cell layer 20-24 m in y.
+SECTION = ('y', 22.)
+#: Samples within this distance (m) of the section are drawn on it.
+SAMPLE_WINDOW_M = 6.
+#: The GemPy fault is the plane x = 50 m, but the cell column centred on it (x = 48-52 m)
+#: belongs to the west block, so the fault blocks of the block model, of the sample
+#: domains, of the logged crossings and of the truth meet at x = 52 m (a 4 m cell face).
+FAULT_BLOCK_BOUNDARY_X_M = 52.
+#: One colour per mineralised domain, used by every figure of the series.
+DOMAIN_COLORS = {WEST: '#257de0', EAST: '#f47230'}
 
 
 @dataclass
@@ -149,10 +163,10 @@ class CopperProject:
 
 
 def merge_campaigns(campaigns):
-    """Concatenate the collar, survey and assay tables of several campaigns, prefixing hole ids."""
+    """Concatenate the collar, survey, assay and lithology tables of several campaigns, prefixing hole ids."""
     merged = {}
     for prefix, campaign in campaigns:
-        for name in ('collar', 'survey', 'assay'):
+        for name in ('collar', 'survey', 'assay', 'lithology'):
             table = {key: np.asarray(values) for key, values in campaign.tables[name].items()}
             table['hole_id'] = np.char.add(prefix, table['hole_id'].astype(str))
             merged.setdefault(name, []).append(table)
@@ -195,11 +209,7 @@ def _tables(p: CopperProject, c) -> None:
                              azimuth=c['hole_azimuth'], dip=c['hole_dip'], assay_noise=c['assay_noise'])
     p.campaigns = {'A-': regular, 'B-': infill}
     p.tables = merge_campaigns(list(p.campaigns.items()))
-    lith = {key: np.concatenate([np.asarray(cp.tables['lithology'][key]) for cp in p.campaigns.values()])
-            for key in ('lith', 'fault_block')}
-    lith['hole_id'] = np.concatenate([np.char.add(prefix, np.asarray(cp.tables['lithology']['hole_id']).astype(str))
-                                      for prefix, cp in p.campaigns.items()])
-    p.lithology = lith
+    p.lithology = p.tables['lithology']      # hole_id, from, to, lith, fault_block of every logged run
     p.geo_model = p.truth.geo_model
     p.units = list(p.geo_model.structural_frame.elements_names)
     p.lower = p.units.index('lower') + 1
