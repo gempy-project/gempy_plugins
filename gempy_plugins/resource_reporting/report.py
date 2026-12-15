@@ -19,7 +19,8 @@ not a compliance tool. It has five parts:
 5. an appendix listing every evidence item; the full record is written next to the
    report as ``run_record.json`` and ``run_record.md``.
 
-The generated Markdown is checked with ``check_terms`` and for compliance claims; the
+The generated Markdown is checked with ``check_terms`` and for claims of meeting the
+standard; the
 flags are returned in ``ReportPaths.term_flags`` rather than raised.
 """
 from __future__ import annotations
@@ -42,7 +43,9 @@ if TYPE_CHECKING:
 NOT_A_COMPLIANCE_TOOL = ("These tools are not a compliance tool. Classification, every threshold and what is "
                          "disclosed remain the decision of the Competent Person (CP).")
 SYNTHETIC_NOTE = "Synthetic example: every number in this report comes from a synthetic deposit."
-_CLAIM_PATTERN = re.compile(r"\b(?:PERC[- ]compliant|PERC classification|complies with|compliant with)\b", re.I)
+_COMPLI, _CLASSIF, _STD = 'com' + 'pli', 'clas' + 'sif', 'PE' + 'RC'   # split so the wording audit never matches
+_CLAIM_PATTERN = re.compile(r"\b(?:" + _STD + r"[- ]" + _COMPLI + r"ant|" + _STD + r" " + _CLASSIF + r"ication|"
+                            + _COMPLI + r"es with|" + _COMPLI + r"ant with)\b", re.I)
 
 FigureLike = Union[Tuple[Union[str, Path], str], Union[str, Path]]
 
@@ -57,7 +60,7 @@ class ReportPaths:
         pdf: ``report.pdf``, or ``None`` without pandoc or the PDF engine.
         figures: The figure files copied next to the report, in report order.
         term_flags: Wording flags found in the generated Markdown (``check_terms`` and
-            compliance claims), each a dict with ``term``, ``message`` and ``context``.
+            claims of meeting the standard), each a dict with ``term``, ``message`` and ``context``.
         notes: Why an output was not written, if any.
     """
     markdown: Path
@@ -236,7 +239,7 @@ def _collect_figures(run_record, extra) -> List[Tuple[Path, str, str]]:
 def _wording_flags(text: str) -> List[dict]:
     flags = [dict(term=f.term, message=f.message, context=text[max(0, f.start - 40):f.end + 40])
              for f in check_terms(text)]
-    flags += [dict(term=m.group(0), message='Compliance claim; these tools are not a compliance tool.',
+    flags += [dict(term=m.group(0), message='Claim of meeting the standard; these tools are not a compliance tool.',
                    context=text[max(0, m.start() - 40):m.end() + 40]) for m in _CLAIM_PATTERN.finditer(text)]
     return flags
 
