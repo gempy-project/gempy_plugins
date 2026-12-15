@@ -40,6 +40,7 @@ Installation
    pip install "gempy_plugins[resource-reporting]"            # gempy, gstools, scipy, torch, pandas
    pip install "gempy_plugins[resource-reporting-viz]"        # gempy_viewer, matplotlib, pyvista
    pip install "gempy_plugins[resource-reporting-ensembles]"  # gempy_probability (optional)
+   pip install "gempy_plugins[resource-reporting-report]"     # weasyprint, for build_report's PDF (optional)
 
 Importing ``gempy_plugins.resource_reporting`` needs only the core dependencies.
 Optional libraries are imported when a function needs them. The guide has a
@@ -82,7 +83,7 @@ Documentation
   mapping from Table 1 items and clauses to GemPy functions, what is out of scope,
   conventions, limitations, and how to cite software versions.
 * The tutorials: the resource-estimation tutorial series in the GemPy documentation (gallery section
-  "Resource estimation and reporting"; ``examples/tutorials/d_resource_estimation`` in the
+  "Resource estimation and reporting"; ``examples/tutorials/g_resource_estimation`` in the
   ``gempy`` repository). Thirteen step-by-step pages take a synthetic
   copper deposit from drillhole tables to a resource statement, and a standalone page
   covers an industrial mineral with two products. ``examples/tutorial_project.py``
@@ -111,6 +112,10 @@ Package layout
 * ``statement.py``: the unrounded resource statement and its comparison with a
   previous one.
 * ``run_record.py``, ``plotting.py``: the run record and the figures.
+* ``report.py``: ``build_report`` writes a review report from the rounded statement,
+  the run record and its figures: Markdown always, HTML when the ``pandoc`` program is
+  on the PATH, and PDF from that HTML with ``weasyprint``. Its cover says the tools are
+  not a compliance tool, and the generated text is checked for flagged wording.
 * ``standards/perc_2021/``: rounding, wording checks, presentation and the Table 1
   item index.
 * ``evaluation/``: synthetic-truth evaluation of the workflow.

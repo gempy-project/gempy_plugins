@@ -264,7 +264,7 @@ topography; otherwise use ``mask_from_surface(..., keep='below', ...)``.
 
 A step-by-step tutorial series in the GemPy documentation goes through the whole
 workflow on synthetic data (gallery section "Resource estimation and reporting";
-``examples/tutorials/d_resource_estimation`` in the ``gempy`` repository): thirteen
+``examples/tutorials/g_resource_estimation`` in the ``gempy`` repository): thirteen
 pages take a metallic deposit from drillhole tables to a resource statement, and a
 standalone page covers an industrial mineral with two products defined by quality
 specifications on several variables.

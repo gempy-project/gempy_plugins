@@ -52,5 +52,5 @@ Tutorials
 ---------
 
 The GemPy documentation's gallery section "Meshes from GemPy models"
-(``examples/tutorials/e_meshing`` in the ``gempy`` repository) walks through the mesher
+(``examples/tutorials/d_meshing`` in the ``gempy`` repository) walks through the mesher
 step by step and compares its volumes with the block model of a resource estimate.

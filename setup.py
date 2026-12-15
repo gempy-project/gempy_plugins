@@ -24,12 +24,16 @@ setup(
         'geological-simulation-viz': ['matplotlib', 'pyvista'],
         'property-estimation': ['gempy', 'gstools', 'scipy'],
         'property-estimation-viz': ['gempy_viewer', 'matplotlib', 'pyvista'],
+        # DrillholeSamples.from_borehole_set / borehole_set_from_tables
+        'property-estimation-drillholes': ['subsurface-terra', 'pandas'],
         'topology': ['gempy', 'matplotlib'],
         'volume-mesh': ['gempy', 'mmgpy'],
         # gempy_plugins.resource_reporting (alpha)
         'resource-reporting': ['gempy', 'gstools', 'scipy', 'torch', 'pandas'],
         'resource-reporting-viz': ['gempy_viewer', 'matplotlib', 'pyvista'],
         'resource-reporting-ensembles': ['gempy_probability'],
+        # build_report: HTML needs the pandoc program on the PATH; the PDF needs weasyprint
+        'resource-reporting-report': ['weasyprint'],
         # test tooling only: combine with the extras of the plugins under test
         'dev': ['pytest', 'approvaltests', 'pytest-approvaltests'],
     },
