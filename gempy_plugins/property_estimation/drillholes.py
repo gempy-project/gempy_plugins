@@ -468,6 +468,25 @@ def borehole_set_from_tables(collar: Mapping[str, Any], survey: Mapping[str, Any
                               'inc': 90. - _column(survey, 'dip', 'survey', fuzzy=True).astype(float)}).set_index('id')
     assay_df = pd.DataFrame({str(k): np.asarray(assay[k]) for k in assay.keys()})
     assay_df = assay_df.rename(columns={hole_column: 'id', from_column: 'top', to_column: 'base'}).set_index('id')
+
+    # subsurface needs two stations per hole: a hole surveyed only at the collar keeps its
+    # direction down to its deepest interval (as in from_tables), so add that station.
+    missing = sorted(set(assay_df.index) - set(survey_df.index))
+    if missing:
+        raise ValueError(f"Holes without survey rows: {[str(h) for h in missing]}.")
+    extra = []
+    for hole, rows in survey_df.groupby(level=0):
+        if len(rows) < 2:
+            bottom = float(assay_df.loc[[hole], 'base'].max()) if hole in assay_df.index else np.nan
+            if not np.isfinite(bottom) or bottom <= float(rows['md'].max()):
+                raise ValueError(f"Hole {hole!r} has one survey station and no interval below it; "
+                                 "subsurface needs two stations per hole.")
+            last = rows.iloc[[-1]].copy()
+            last['md'] = bottom
+            extra.append(last)
+    if extra:
+        survey_df = pd.concat([survey_df, *extra]).sort_values('md', kind='stable')
+        survey_df = survey_df.loc[list(dict.fromkeys(survey_df.index))]
     survey_obj = Survey.from_df(survey_df, attr_df=assay_df, number_nodes=number_nodes)
     survey_obj.update_survey_with_attr(assay_df)
     return BoreholeSet(collars=Collars.from_df(collar_df), survey=survey_obj, merge_option=MergeOptions.INTERSECT)

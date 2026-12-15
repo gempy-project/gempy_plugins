@@ -64,3 +64,13 @@ def test_copper_tables_match_from_tables():
     keys = sorted(a)
     np.testing.assert_allclose(theirs.xyz_mid[[b[k] for k in keys]], ours.xyz_mid[[a[k] for k in keys]], atol=1e-6)
     np.testing.assert_allclose(theirs.variables['cu'][[b[k] for k in keys]], ours.variables['cu'][[a[k] for k in keys]])
+
+
+def test_hole_surveyed_only_at_the_collar_keeps_its_direction():
+    collar, survey, assay = _tables(curved=False)
+    survey = {'hole_id': ['H1', 'H2'], 'depth': [0., 0.], 'azimuth': [90., 45.], 'dip': [-70., -55.]}
+    ours = DrillholeSamples.from_tables(collar, survey, assay)
+    theirs = DrillholeSamples.from_borehole_set(borehole_set_from_tables(collar, survey, assay))
+    a, b = _by_interval(ours), _by_interval(theirs)
+    keys = sorted(a)
+    np.testing.assert_allclose(theirs.xyz_mid[[b[k] for k in keys]], ours.xyz_mid[[a[k] for k in keys]], atol=1e-6)

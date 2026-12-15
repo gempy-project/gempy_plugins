@@ -113,7 +113,7 @@ def build_report(run_record: 'RunRecord', statement: Optional['FormattedStatemen
     lines += [f"- Evidence items recorded: {len(run_record.items)}; figures: {len(copied)}", ""]
 
     lines += ["## 1. Statement", ""]
-    lines += [statement.to_markdown() if statement is not None else "No statement was given to the report.", ""]
+    lines += [_keep_units(statement.to_markdown()) if statement is not None else "No statement was given to the report.", ""]
 
     lines += ["## 2. Evidence index", "",
               "Table 1 items of the PERC 2021 profile by ID, with a short paraphrase (not the standard's text).", "",
@@ -258,4 +258,15 @@ def _cell(text: str) -> str:
 
 
 def _one_paragraph(text: str) -> str:
-    return ' '.join(str(text).split())
+    """Caption lines as sentences: each line ends with a full stop before the next starts."""
+    lines = [' '.join(line.split()) for line in str(text).splitlines()]
+    lines = [line if line.endswith(('.', '!', '?', ':')) else line + '.' for line in lines if line]
+    return ' '.join(lines)
+
+
+_UNIT = re.compile(r"(\d) (kt|Mt|t|%|g/t|ppm|oz|koz|Moz|m3|t/m3)(?=\s|\||$)")
+
+
+def _keep_units(markdown: str) -> str:
+    """A no-break space between a number and its unit, so table cells do not wrap between them."""
+    return _UNIT.sub(lambda m: f"{m.group(1)}\u00a0{m.group(2)}", markdown)

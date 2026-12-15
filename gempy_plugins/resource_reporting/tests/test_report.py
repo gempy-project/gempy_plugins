@@ -71,3 +71,10 @@ def test_html_and_pdf_with_pandoc(tmp_path):
     assert paths.notes == []
     assert paths.html.is_file() and paths.html.stat().st_size > 1000
     assert paths.pdf.is_file() and paths.pdf.read_bytes()[:4] == b'%PDF'
+
+
+def test_caption_lines_become_sentences_and_units_stay_with_numbers(tmp_path):
+    from gempy_plugins.resource_reporting.report import _keep_units, _one_paragraph
+    assert _one_paragraph('Swath of the estimate\nEvidence figure for review') == \
+        'Swath of the estimate. Evidence figure for review.'
+    assert _keep_units('| 39.9 kt | 1.07 % |') == '| 39.9 kt | 1.07 % |'
