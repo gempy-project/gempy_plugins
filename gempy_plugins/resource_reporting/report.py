@@ -162,7 +162,8 @@ def build_report(run_record: 'RunRecord', statement: Optional['FormattedStatemen
     if (html or pdf) and pandoc is None:
         paths.notes.append("pandoc is not on the PATH: only report.md was written.")
         return paths
-    common = [pandoc, 'report.md', '--from', 'markdown', '--metadata', f'pagetitle={title}']  # the H1 is the title
+    # the leading H1 becomes the document title, so the contents list follows it
+    common = [pandoc, 'report.md', '--from', 'markdown', '--shift-heading-level-by=-1']
     if html or (pdf and pdf_engine == 'weasyprint'):
         target = out / 'report.html'
         if _run(common + ['--standalone', '--embed-resources', '--toc', '--css', _write_css(out),
@@ -199,8 +200,8 @@ _CSS = """
 @page { size: A4; margin: 18mm 16mm; @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; } }
 body { font-family: "DejaVu Sans", "Helvetica", sans-serif; font-size: 10pt; line-height: 1.35; max-width: 60em;
        margin: 0 auto; padding: 1em; }
-h1 { font-size: 18pt; } h2 { font-size: 14pt; border-bottom: 1px solid #999; margin-top: 1.6em; }
-h3 { font-size: 11pt; }
+h1.title { font-size: 18pt; border: none; margin-top: 0; }
+h1 { font-size: 14pt; border-bottom: 1px solid #999; margin-top: 1.6em; } h2 { font-size: 11pt; }
 table { border-collapse: collapse; font-size: 8.5pt; margin: .6em 0; }
 th, td { border: 1px solid #bbb; padding: 2px 5px; vertical-align: top; }
 th { background: #eee; }
