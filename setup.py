@@ -21,12 +21,12 @@ setup(
     python_requires='>=3.10',
     extras_require={
         'geological-simulation': ['gempy', 'numpy', 'scipy', 'torch'],
-        'geological-simulation-viz': ['matplotlib', 'pyvista'],
+        'geological-simulation-viz': ['matplotlib', 'pyvista', 'pandas'],
         'property-estimation': ['gempy', 'gstools', 'scipy'],
-        'property-estimation-viz': ['gempy_viewer', 'matplotlib', 'pyvista'],
+        'property-estimation-viz': ['gempy_viewer', 'matplotlib', 'pyvista', 'pandas'],
         # DrillholeSamples.from_borehole_set / borehole_set_from_tables
         'property-estimation-drillholes': ['subsurface-terra', 'pandas'],
-        'topology': ['gempy', 'matplotlib'],
+        'topology': ['gempy', 'matplotlib', 'pandas'],
         'volume-mesh': ['gempy', 'mmgpy'],
         # gempy_plugins.resource_reporting (alpha)
         'resource-reporting': ['gempy', 'gstools', 'scipy', 'torch', 'pandas'],
