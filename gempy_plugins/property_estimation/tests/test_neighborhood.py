@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from gempy_plugins.property_estimation.neighborhood import Neighborhood, local_neighbor_indices, neighborhood_counts
-from gempy_plugins.wip.resource_reporting.tests.verify_helper import tiny_drillholes
+from gempy_plugins.resource_reporting.tests.verify_helper import tiny_drillholes
 
 gs = pytest.importorskip('gstools')
 

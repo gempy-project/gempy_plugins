@@ -12,8 +12,8 @@ from gempy_plugins.property_estimation.conditioning_data import ConditioningData
 from gempy_plugins.property_estimation.domains import compute_domains, domain_mask
 from gempy_plugins.property_estimation.kriging import KrigingDomainConfig, run_kriging
 from gempy_plugins.property_estimation.neighborhood import Neighborhood, local_neighbor_indices
-from gempy_plugins.wip.resource_reporting.contracts import validate_diagnostics
-from gempy_plugins.wip.resource_reporting.tests.verify_helper import small_geological_model, tiny_drillholes
+from gempy_plugins.resource_reporting.contracts import validate_diagnostics
+from gempy_plugins.resource_reporting.tests.verify_helper import small_geological_model, tiny_drillholes
 
 gs = pytest.importorskip('gstools')
 

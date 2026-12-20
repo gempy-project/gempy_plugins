@@ -17,8 +17,8 @@ from gempy_plugins.property_estimation.multivariate import (
     NO_CROSS_CORRELATION, PropertyFieldSet, aggregate_derived, alumina_modulus, condition_gaussian_set,
     correlation_report, lime_saturation_factor, run_kriging_set, silica_modulus,
 )
-from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem
-from gempy_plugins.wip.resource_reporting.tests.verify_helper import (
+from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem
+from gempy_plugins.resource_reporting.tests.verify_helper import (
     plane_embedding, small_geological_model, tiny_drillholes,
 )
 

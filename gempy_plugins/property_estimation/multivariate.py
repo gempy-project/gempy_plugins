@@ -1,6 +1,6 @@
 """Several property variables on one grid, derived variables and sample correlations (owner: C7).
 
-Wip support for resource reporting (see ``wip/resource_reporting/DESIGN.md``). It is
+Support for resource reporting (see ``resource_reporting/DESIGN.md``). It is
 not a compliance tool: it records how variables were estimated and how derived
 quantities were computed, so a Competent Person can judge and disclose it.
 
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from gempy_plugins.property_estimation.conditioning_data import ConditioningData
     from gempy_plugins.property_estimation.domains import DomainGroup, DomainKey
     from gempy_plugins.property_estimation.kriging import KrigingDomainConfig
-    from gempy_plugins.wip.resource_reporting.contracts import EvidenceItem
+    from gempy_plugins.resource_reporting.contracts import EvidenceItem
 
 __all__ = ['PropertyFieldSet', 'DerivedDefinition', 'DerivedAggregate', 'CorrelationReport', 'run_kriging_set',
            'condition_gaussian_set', 'aggregate_derived', 'correlation_report', 'lime_saturation_factor',
@@ -317,7 +317,7 @@ class PropertyFieldSet(Mapping):
 
     def to_evidence(self) -> List['EvidenceItem']:
         """One ``T1-4.2(iii)`` item: estimation independence and derived-variable definitions."""
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         relations = self.assumed_relations()
         summary = (f"{len(self) - len(self._derived)} variables estimated ({relations['estimation']}); "
@@ -501,7 +501,7 @@ class DerivedAggregate:
 
     def to_evidence(self) -> List['EvidenceItem']:
         """One ``T1-4.2(iii)`` item: derived values from aggregated components, with their definitions."""
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         summary = (f"{', '.join(self.values)} computed from tonnage-weighted aggregated components over "
                    f"{self.metadata.get('n_cells', 'the')} cells, not by averaging cell values.")
@@ -625,7 +625,7 @@ class CorrelationReport:
 
     def to_evidence(self) -> List['EvidenceItem']:
         """One ``T1-4.2(iii)`` item: assumed relations and observed sample correlations."""
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         summary = (f"Sample correlations between {len(self.names)} variables, with the relations the estimates "
                    f"assume ({self.assumed_relations.get('estimation', 'not stated')}).")

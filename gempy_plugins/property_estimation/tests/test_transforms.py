@@ -6,7 +6,7 @@ import pytest
 from scipy.special import ndtri
 
 from gempy_plugins.property_estimation.transforms import NormalScoreTransform
-from gempy_plugins.wip.resource_reporting.tests.verify_helper import tiny_drillholes
+from gempy_plugins.resource_reporting.tests.verify_helper import tiny_drillholes
 
 
 def _weighted_moments(scores, weights):
@@ -157,7 +157,7 @@ def test_fit_has_no_numeric_defaults():
 
 def test_drillhole_grade_scores_approved():
     pytest.importorskip('approvaltests')
-    from gempy_plugins.wip.resource_reporting.tests.verify_helper import verify_array
+    from gempy_plugins.resource_reporting.tests.verify_helper import verify_array
     holes = tiny_drillholes(0)
     transform = NormalScoreTransform.fit(holes['grade'], holes['length'])
     verify_array(transform.forward(holes['grade']), 'tiny_drillholes_grade_scores')

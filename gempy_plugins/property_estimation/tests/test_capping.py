@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from gempy_plugins.property_estimation.capping import CappingReport, cap, capping_diagnostics, weighted_quantile
-from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, Report
+from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, Report
 
 
 def test_cap_values_and_report():

@@ -5,7 +5,7 @@ import pytest
 from gempy_plugins.property_estimation.block_model import BlockModel
 from gempy_plugins.property_estimation.conditioning_data import ConditioningData
 from gempy_plugins.property_estimation.validation import cross_validate, global_mean_check, swath
-from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem
+from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem
 
 
 def _line_model():

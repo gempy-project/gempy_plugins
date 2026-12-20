@@ -1,6 +1,6 @@
 """Regular block model built from a computed GemPy model (owner: A4).
 
-Contract C3 (frozen in Wave 0, see ``wip/resource_reporting/DESIGN.md``):
+Contract C3 (frozen in Wave 0, see ``resource_reporting/DESIGN.md``):
 
 * **Cell order.** ``n_cells = prod(resolution)``; every per-cell array is flat
   ``(n_cells,)`` in ``geo_model.grid.regular_grid.values`` order, which is C order over

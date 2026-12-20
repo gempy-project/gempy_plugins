@@ -1,6 +1,6 @@
 """Drillhole interval samples (owner: A1).
 
-Contract (frozen in Wave 0, see ``wip/resource_reporting/DESIGN.md`` C1):
+Contract (frozen in Wave 0, see ``resource_reporting/DESIGN.md`` C1):
 
 * One row per sampled interval, in input order. Depths ``from_``/``to`` are along-hole
   distances in m from the collar; ``xyz_mid`` are the desurveyed interval midpoints in

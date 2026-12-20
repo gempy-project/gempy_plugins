@@ -6,7 +6,7 @@ from gempy_plugins.property_estimation.block_model import BlockModel
 from gempy_plugins.property_estimation.examples.geological_models import make_geological_model
 from gempy_plugins.property_estimation.realizations import PropertyRealizations
 from gempy_plugins.property_estimation.tonnage import cell_tonnes, grade_tonnage_curve, tonnage_grade
-from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem
+from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem
 
 
 def _slab(nz=10):

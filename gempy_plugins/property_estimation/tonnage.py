@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from gempy_plugins.property_estimation.block_model import BlockModel
     from gempy_plugins.property_estimation.domains import DomainGroup, DomainKey
     from gempy_plugins.property_estimation.realizations import PropertyRealizations
-    from gempy_plugins.wip.resource_reporting.contracts import EvidenceItem
+    from gempy_plugins.resource_reporting.contracts import EvidenceItem
 
 
 def cell_tonnes(block_model: 'BlockModel', *, domain: Optional[Union['DomainKey', 'DomainGroup']] = None,
@@ -100,7 +100,7 @@ class TonnageGrade:
     def to_evidence(self) -> List['EvidenceItem']:
         """``T1-4.2(ii)`` (tonnage-weighted grade method and result), ``T1-3.7(i)`` (density), then
         ``T1-3.7(iv)`` (the dry/wet density basis, added to ``REPORT_ITEM_IDS`` at Gate 1)."""
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         method_id, density_id, basis_id = REPORT_ITEM_IDS['tonnage.TonnageGrade']
         units = self.metadata.get('units', {})
@@ -132,7 +132,7 @@ class GradeTonnageCurve:
 
     def to_evidence(self) -> List['EvidenceItem']:
         """``T1-4.3(i)``: the grade-tonnage table (per-cut-off mean and range over realizations)."""
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         payload = dict(variable=self.variable, source=self.source, cutoffs=np.asarray(self.cutoffs),
                        cutoff_rule=self.metadata.get('cutoff_rule'), unit=self.metadata.get('unit'),

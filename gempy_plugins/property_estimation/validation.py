@@ -1,7 +1,7 @@
 """Estimate validation: swaths, global mean, cross-validation (owner: A4).
 
 Contract: results carry plain arrays (no plotting); plotting lives in
-``wip/resource_reporting/plotting.py``. Cross-validation leaves out one whole hole at
+``resource_reporting/plotting.py``. Cross-validation leaves out one whole hole at
 a time when ``by='hole'`` (requires ``ConditioningData.hole_id``, C1); it raises
 ``ValueError`` when ``by='hole'`` and ``hole_id`` is ``None``. Evidence items:
 ``T1-4.2(v)`` (``contracts.REPORT_ITEM_IDS``) for ``SwathResult``, ``GlobalMeanCheck``
@@ -20,7 +20,7 @@ import numpy as np
 if TYPE_CHECKING:
     from gempy_plugins.property_estimation.block_model import BlockModel
     from gempy_plugins.property_estimation.conditioning_data import ConditioningData
-    from gempy_plugins.wip.resource_reporting.contracts import EvidenceItem
+    from gempy_plugins.resource_reporting.contracts import EvidenceItem
 
 
 @dataclass
@@ -34,7 +34,7 @@ class SwathResult:
 
     def to_evidence(self) -> List['EvidenceItem']:
         """``T1-4.2(v)``: estimate and sample means per swath (no verdict)."""
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         axis = 'xyz'[self.axis] if self.axis in (0, 1, 2) else self.axis
         return [EvidenceItem(
@@ -56,7 +56,7 @@ class GlobalMeanCheck:
 
     def to_evidence(self) -> List['EvidenceItem']:
         """``T1-4.2(v)``: estimate mean against the declustered sample mean (no verdict)."""
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         variable = self.metadata.get('variable')
         return [EvidenceItem(
@@ -105,7 +105,7 @@ class CrossValidationResult:
 
     def to_evidence(self) -> List['EvidenceItem']:
         """``T1-4.2(v)``: cross-validation statistics (no verdict)."""
-        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+        from gempy_plugins.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
         by = self.metadata.get('by')
         what = 'one hole' if by == 'hole' else 'one sample'

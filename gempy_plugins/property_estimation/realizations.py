@@ -1,6 +1,6 @@
 """Ensembles of property realizations on the full grid (owner: A3).
 
-Contract C4 (see ``wip/resource_reporting/DESIGN.md``):
+Contract C4 (see ``resource_reporting/DESIGN.md``):
 
 * ``values``: float array ``(n_realizations, n_cells)`` in property units (already
   back-transformed), flat full regular grid in ``regular_grid.values`` order (C order
