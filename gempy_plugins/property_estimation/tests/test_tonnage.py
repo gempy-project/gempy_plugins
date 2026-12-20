@@ -129,7 +129,9 @@ def test_tonnage_grade_evidence_items():
     assert [i.item_id for i in items] == list(REPORT_ITEM_IDS['tonnage.TonnageGrade'])
     assert all(isinstance(i, EvidenceItem) for i in items)
     assert items[1].payload['density_basis'] == 'dry'
-    items[0].to_dict(), items[1].to_dict()
+    assert items[2].item_id == 'T1-3.7(iv)' and items[2].payload['density_basis'] == 'dry'
+    for item in items:
+        item.to_dict()
 
 
 def test_grade_tonnage_curve_from_estimate_and_realizations():

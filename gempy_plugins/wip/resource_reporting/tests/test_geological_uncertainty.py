@@ -329,3 +329,16 @@ def test_runner_argument_validation(base_model):
         run_perturbed_ensemble(base_model, noop, 1, seed=0, sample_domains='logged', fixed_surface_points=[999])
     with pytest.raises(ValueError):
         surface_point_jitter(-1.)
+
+
+def test_logged_without_fixed_points_warns(base_model):
+    """Gate 1: 'logged' without fixed contacts warns (it does not raise); 'reassign' does not."""
+    import warnings
+    jitter = surface_point_jitter(3.)
+    with pytest.warns(UserWarning, match='fixed_surface_points'):
+        run_perturbed_ensemble(base_model, jitter, 1, seed=1, sample_domains='logged')
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter('always')
+        run_perturbed_ensemble(base_model, jitter, 1, seed=1, sample_domains='reassign')
+        run_perturbed_ensemble(base_model, jitter, 1, seed=1, sample_domains='logged', fixed_surface_points=[0])
+    assert not any('fixed_surface_points' in str(w.message) for w in record)

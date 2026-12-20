@@ -3,3 +3,8 @@
 Builds known synthetic deposits, drills them virtually and measures how well
 confidence indicators and intervals track actual errors. Not part of the gallery.
 """
+from .drilling import DrillingCampaign, drill_clustered, drill_regular
+from .synthetic_truth import SyntheticTruth, make_quality_truth, make_synthetic_truth
+
+__all__ = ['DrillingCampaign', 'SyntheticTruth', 'drill_clustered', 'drill_regular', 'make_quality_truth',
+           'make_synthetic_truth']

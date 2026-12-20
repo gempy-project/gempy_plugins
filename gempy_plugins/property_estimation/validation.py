@@ -2,10 +2,10 @@
 
 Contract: results carry plain arrays (no plotting); plotting lives in
 ``wip/resource_reporting/plotting.py``. Cross-validation leaves out one whole hole at
-a time when ``by='hole'`` (requires ``ConditioningData.hole_id``, C1). Until A1 lands,
-read it as ``getattr(samples, 'hole_id', None)`` and raise ``ValueError`` when
-``by='hole'`` and it is ``None`` (DESIGN.md "Wave 1 cross-package rule"). Evidence
-items: ``T1-4.2(v)`` (``contracts.REPORT_ITEM_IDS``).
+a time when ``by='hole'`` (requires ``ConditioningData.hole_id``, C1); it raises
+``ValueError`` when ``by='hole'`` and ``hole_id`` is ``None``. Evidence items:
+``T1-4.2(v)`` (``contracts.REPORT_ITEM_IDS``) for ``SwathResult``, ``GlobalMeanCheck``
+and ``CrossValidationResult``.
 
 These functions report numbers only. Whether a difference is acceptable is the
 Competent Person's judgement; nothing here applies a tolerance.
@@ -31,6 +31,20 @@ class SwathResult:
     sample_mean: np.ndarray        # (k,) (declustered) sample mean per swath, NaN if empty
     n_samples: np.ndarray          # (k,)
     metadata: dict = field(default_factory=dict)
+
+    def to_evidence(self) -> List['EvidenceItem']:
+        """``T1-4.2(v)``: estimate and sample means per swath (no verdict)."""
+        from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
+
+        axis = 'xyz'[self.axis] if self.axis in (0, 1, 2) else self.axis
+        return [EvidenceItem(
+            REPORT_ITEM_IDS['validation.SwathResult'][0], EvidenceKind.DIAGNOSTIC,
+            f"Swath means of the {self.metadata.get('variable')} estimate and of the samples along {axis} "
+            f"({len(self.centers)} swaths).",
+            dict(axis=self.axis, centers=np.asarray(self.centers), estimate_mean=np.asarray(self.estimate_mean),
+                 sample_mean=np.asarray(self.sample_mean), n_samples=np.asarray(self.n_samples),
+                 metadata=dict(self.metadata)),
+        )]
 
 
 @dataclass
@@ -246,14 +260,17 @@ def _sample_weights(samples, sample_weights):
 
 
 def _subset(samples, keep: np.ndarray):
-    """Masked copy of ``samples`` keeping domain ids, ``domain_method`` and the C1 arrays (set as attributes)."""
+    """Masked copy of ``samples`` keeping domain ids, ``domain_method``, ``name`` and the C1 arrays."""
     from gempy_plugins.property_estimation.conditioning_data import ConditioningData
 
-    subset = ConditioningData(samples.x[keep], samples.y[keep], samples.z[keep], samples.values[keep])
-    for name in ('lith_id', 'fault_id', 'hole_id', 'length', 'weights'):
+    c1 = {}
+    for name in ('hole_id', 'length', 'weights'):
+        value = getattr(samples, name, None)
+        c1[name] = None if value is None else np.asarray(value)[keep]
+    subset = ConditioningData(samples.x[keep], samples.y[keep], samples.z[keep], samples.values[keep],
+                              name=getattr(samples, 'name', None), **c1)
+    for name in ('lith_id', 'fault_id'):
         value = getattr(samples, name, None)
         setattr(subset, name, None if value is None else np.asarray(value)[keep])
-    for name in ('name', 'domain_method'):
-        if getattr(samples, name, None) is not None:
-            setattr(subset, name, getattr(samples, name))
+    subset.domain_method = getattr(samples, 'domain_method', None)
     return subset

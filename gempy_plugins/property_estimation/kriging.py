@@ -12,7 +12,7 @@ from gempy_plugins.property_estimation.conditioning_data import ConditioningData
 from gempy_plugins.property_estimation.domains import (
     DomainGroup, DomainKey, as_group, compute_domains, domain_mask, group_mask, validate_disjoint_groups,
 )
-from gempy_plugins.property_estimation.neighborhood import Neighborhood, local_neighbor_indices
+from gempy_plugins.property_estimation.neighborhood import Neighborhood, local_neighbor_indices, neighborhood_counts
 
 
 @dataclass
@@ -104,6 +104,17 @@ def run_kriging(
     different lithologies that should share one property model). No domain key may
     appear in more than one group. Domains/groups with no matching cells in the model,
     or no conditioning data assigned to them, are skipped with a warning.
+
+    The samples' ``hole_id`` (``ConditioningData`` C1 field, if set) is passed to the
+    neighbourhood search, so ``Neighborhood.max_per_hole`` works. A query whose
+    neighbourhood is empty (for example below ``min_samples``, or nothing within
+    ``radius``) is left NaN instead of being kriged without data.
+
+    ``diagnostics`` holds the C6 per-cell counts ``n_samples`` and ``n_holes`` (samples
+    the search selected, or every sample of the domain group with ``mode='all'``; NaN
+    outside populated cells; ``n_holes`` is NaN without ``hole_id``), and
+    ``x_neighborhood``, a dict from the group label (``'lith,fault;lith,fault'``) to
+    ``Neighborhood.to_record()``.
     """
     gs = require_gstools()
     validate_disjoint_groups(domain_configs.keys())
@@ -116,6 +127,9 @@ def run_kriging(
 
     values = np.full(lith_array.size, np.nan)
     variance = np.full(lith_array.size, np.nan)
+    n_samples = np.full(lith_array.size, np.nan)
+    n_holes = np.full(lith_array.size, np.nan)
+    neighborhood_records = {}
     populated_domains = []
 
     for group_key, config in domain_configs.items():
@@ -133,17 +147,25 @@ def run_kriging(
         krige_class = config.krige_class or gs.krige.Ordinary
         query_xyz = cell_centers[mask]
 
-        field_vals, field_var = _krige_domain(krige_class, config, subset, query_xyz)
+        field_vals, field_var, counts = _krige_domain(krige_class, config, subset, query_xyz)
 
         values[mask] = field_vals
         variance[mask] = field_var
+        n_samples[mask], n_holes[mask] = counts
+        neighborhood_records[_group_label(group)] = config.neighborhood.to_record()
         populated_domains.extend(k for k in group if domain_mask(lith_array, fault_array, k).any())
 
     return PropertyField(
         values=values.reshape(resolution),
         variance=variance.reshape(resolution),
         domain_keys=populated_domains,
+        diagnostics=dict(n_samples=n_samples.reshape(resolution), n_holes=n_holes.reshape(resolution),
+                         x_neighborhood=neighborhood_records),
     )
+
+
+def _group_label(group: DomainGroup) -> str:
+    return ';'.join(f"{int(lith)},{int(fault)}" for lith, fault in group)
 
 
 def _krige_domain(
@@ -151,7 +173,9 @@ def _krige_domain(
         config: KrigingDomainConfig,
         subset: ConditioningData,
         query_xyz: np.ndarray,
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> Tuple[np.ndarray, np.ndarray, Tuple[np.ndarray, np.ndarray]]:
+    """Kriged values and variance at ``query_xyz``, plus the C6 ``(n_samples, n_holes)`` per query."""
+    hole_id = getattr(subset, 'hole_id', None)
     if config.neighborhood.mode == "all":
         krige = krige_class(
             config.model,
@@ -160,12 +184,20 @@ def _krige_domain(
             **config.krige_kwargs,
         )
         x, y, z = query_xyz[:, 0], query_xyz[:, 1], query_xyz[:, 2]
-        return krige((x, y, z), mesh_type="unstructured")
+        field_vals, field_var = krige((x, y, z), mesh_type="unstructured")
+        n_all = float(len(subset))
+        n_holes_all = np.nan if hole_id is None else float(len(np.unique(np.asarray(hole_id))))
+        counts = (np.full(len(query_xyz), n_all), np.full(len(query_xyz), n_holes_all))
+        return field_vals, field_var, counts
 
-    neighbor_idx_list = local_neighbor_indices(query_xyz, subset.xyz, config.neighborhood, config.model)
-    field_vals = np.empty(len(query_xyz))
-    field_var = np.empty(len(query_xyz))
+    neighbor_idx_list = local_neighbor_indices(query_xyz, subset.xyz, config.neighborhood, config.model,
+                                               hole_id=hole_id)
+    counts = neighborhood_counts(neighbor_idx_list, hole_id)
+    field_vals = np.full(len(query_xyz), np.nan)
+    field_var = np.full(len(query_xyz), np.nan)
     for i, (point, idx) in enumerate(zip(query_xyz, neighbor_idx_list)):
+        if len(idx) == 0:
+            continue                      # empty neighbourhood: leave NaN, never krige without data
         krige = krige_class(
             config.model,
             cond_pos=subset.xyz[idx].T,
@@ -178,4 +210,4 @@ def _krige_domain(
         )
         field_vals[i] = val[0]
         field_var[i] = var[0]
-    return field_vals, field_var
+    return field_vals, field_var, counts

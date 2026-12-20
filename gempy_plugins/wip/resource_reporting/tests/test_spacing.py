@@ -115,7 +115,7 @@ def test_hole_reference_points_from_samples(drillhole_table):
     samples = ConditioningData(xyz[:, 0], xyz[:, 1], xyz[:, 2], table['grade'])
     with pytest.raises(ValueError, match='hole_id is required'):
         hole_reference_points(samples, point='top')
-    samples.hole_id = table['hole_id']
+    samples = ConditioningData(xyz[:, 0], xyz[:, 1], xyz[:, 2], table['grade'], hole_id=table['hole_id'])
     ids, top = hole_reference_points(samples, point='top')
     assert list(ids) == ['DH01', 'DH02', 'DH03', 'DH04']
     np.testing.assert_allclose(top, table['collar'] - [0., 0., 5.])         # first sample midpoint below collar

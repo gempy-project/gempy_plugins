@@ -37,7 +37,7 @@ __all__ = [
     'CLAUSE_ID_PATTERN', 'TABLE1_ID_PATTERN', 'EXTRA_ID_PATTERN',
     'clause_id', 'table1_id', 'extra_id', 'is_clause_id', 'is_table1_id', 'is_extra_id', 'validate_item_id',
     'REPORT_ITEM_IDS',
-    'EvidenceKind', 'EvidenceItem', 'Report',
+    'EvidenceKind', 'EvidenceItem', 'Report', 'jsonable',
     'DiagnosticsKeys', 'PER_CELL_DIAGNOSTICS', 'METADATA_DIAGNOSTICS', 'validate_diagnostics',
     'DomainEnsembleLike', 'ClassificationResult', 'RPEEEResult',
     'StatementRow', 'STATEMENT_COLUMNS', 'DensityBasis', 'MiningSource', 'rows_total',
@@ -142,16 +142,20 @@ def extra_id(slug: str) -> str:
 #: order, unless DESIGN.md says otherwise). B1's ``TABLE1_ITEMS`` must hold every
 #: ``T1-``/``C`` ID listed here; a mismatch against the standard is raised at the
 #: wave gate, not fixed silently. Keys are ``module.Class`` names, ``Class.method``
-#: for a method, or a bare module name (``'indicators'``, ``'statement'``,
-#: ``'multivariate'``, ``'evaluation'``) for every report of a module whose classes are
-#: not named yet (Wave 2 and evaluation).
+#: for a method (``module.function`` for a function), or a bare module name
+#: (``'indicators'``, ``'statement'``, ``'multivariate'``, ``'rounding'``,
+#: ``'evaluation'``) for every report of a module whose classes are not named yet
+#: (Wave 2 and evaluation). Gate 1 added ``validation.SwathResult``, ``T1-3.7(iv)``
+#: (density basis) on ``tonnage.TonnageGrade``, ``T1-4.5(vi)`` on ``statement`` and the
+#: C5 profile producers ``wording.check_terms`` and ``rounding``.
 REPORT_ITEM_IDS: Mapping[str, Tuple[str, ...]] = {
     'capping.CappingReport': ('T1-4.2(ii)',),
     'compositing.CompositingReport': ('T1-4.2(ii)',),
-    'tonnage.TonnageGrade': ('T1-4.2(ii)', 'T1-3.7(i)'),
+    'tonnage.TonnageGrade': ('T1-4.2(ii)', 'T1-3.7(i)', 'T1-3.7(iv)'),
     'tonnage.GradeTonnageCurve': ('T1-4.3(i)',),
     'validation.GlobalMeanCheck': ('T1-4.2(v)',),
     'validation.CrossValidationResult': ('T1-4.2(v)',),
+    'validation.SwathResult': ('T1-4.2(v)',),
     'RunRecord.software_versions': ('T1-4.2(iv)',),
     'spacing.SpacingResult': ('T1-3.1(vi)',),
     'extrapolation.ExtrapolationReport': ('C6.7', 'T1-4.2(ii)'),
@@ -159,7 +163,9 @@ REPORT_ITEM_IDS: Mapping[str, Tuple[str, ...]] = {
     'indicators': ('T1-4.4(i)',),
     'contracts.ClassificationResult': ('T1-4.4(i)',),
     'contracts.RPEEEResult': ('T1-4.3',),
-    'statement': ('T1-4.5(v)', 'T1-4.5(vii)'),
+    'statement': ('T1-4.5(v)', 'T1-4.5(vi)', 'T1-4.5(vii)'),
+    'wording.check_terms': ('C6.19',),
+    'rounding': ('C6.22',),
     'multivariate': ('T1-4.2(iii)',),
     'evaluation': ('X-evaluation-metrics',),
 }
@@ -242,6 +248,11 @@ def _jsonable(value):
     return value
 
 
+#: Public alias of the JSON conversion used by ``EvidenceItem.to_dict`` (Gate 1), so other
+#: modules (``run_record``) convert metadata the same way without a private import.
+jsonable = _jsonable
+
+
 # ---------------------------------------------------------------------------
 # C6 -- diagnostics key names
 # ---------------------------------------------------------------------------
@@ -269,7 +280,10 @@ class DiagnosticsKeys:
     DOMAIN_PROBABILITY = 'domain_probability'        # probability the cell belongs to the estimated domain
     DOMAIN_ENTROPY = 'domain_entropy'                # information entropy of the lithology ensemble
     # metadata
-    ESTIMATION_METHOD = 'estimation_method'          # e.g. 'finite_feature_simple_kriging', 'gstools_ordinary'
+    # Frozen at Gate 1 for the engine path: 'finite_feature_simple_kriging' (known mean) and
+    # 'finite_feature_unknown_mean_kriging' (unknown_mean_variance set). Consumers branch on them
+    # for the slope=NaN rule; GSTools-path strings (e.g. 'gstools_ordinary') are not frozen yet.
+    ESTIMATION_METHOD = 'estimation_method'
     SUPPORT = 'support'                              # 'point' or 'block'
     N_FEATURES = 'n_features'                        # finite-feature basis size (2F) when relevant
     NTH_HOLE = 'nth_hole'                            # the n used for DIST_NTH_HOLE

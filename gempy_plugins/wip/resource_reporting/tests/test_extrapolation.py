@@ -341,3 +341,29 @@ def test_dipping_model_smoke(dipping_model):
                                       factor=factor, density=2.7)
         assert 0. <= report.proportion_tonnes <= 1. and not report.extrapolated_mask[~mask].any()
         assert report.max_distance > 0.
+
+
+def test_domain_restricts_tonnes_and_extrapolated_distance_is_reported():
+    """Integration additions (Gate 1): ``domain=`` keyword and ``max_distance_extrapolated_m``."""
+    centers = np.column_stack(((np.arange(4) + .5) * 10., np.full(4, 5.), np.full(4, 5.)))
+    model = BlockModel(extent=(0, 40, 0, 10, 0, 10), resolution=(4, 1, 1), cell_centers=centers, cell_volume=1000.,
+                       lith=np.array([1, 1, 2, 2]), fault=np.zeros(4, int),
+                       volume_fraction={(1, 0): np.array([1., .5, 0., 0.]), (2, 0): np.array([0., .5, 1., 1.])})
+    sample = centers[:1]
+    everything = np.ones(4, bool)
+    kwargs = dict(basis='distance', nominal_spacing=5., factor=1., density=2.)
+    all_material = assess_extrapolation(model, sample, everything, **kwargs)
+    assert all_material.proportion_tonnes == pytest.approx(3 / 4)
+    assert all_material.metadata['domain'] == 'all'
+    upper = assess_extrapolation(model, sample, everything, domain=(1, 0), **kwargs)
+    assert upper.proportion_tonnes == pytest.approx(.5 / 1.5) and upper.proportion_volume == pytest.approx(.5 / 1.5)
+    assert upper.metadata['mask_tonnes'] == pytest.approx(1.5 * 1000. * 2.)
+    assert upper.metadata['domain'] == [[1, 0]]
+    assert all_material.metadata['max_distance_extrapolated_m'] == pytest.approx(30.)
+    near = assess_extrapolation(model, sample, np.array([True, True, False, False]), **kwargs)
+    assert near.metadata['max_distance_extrapolated_m'] == pytest.approx(10.)
+    none = assess_extrapolation(model, sample, np.array([True, False, False, False]), **kwargs)
+    assert math.isnan(none.metadata['max_distance_extrapolated_m'])
+    clause, _ = upper.to_evidence()
+    assert clause.payload['max_distance_extrapolated_m'] == pytest.approx(30.)
+    assert clause.payload['domain'] == [[1, 0]]

@@ -52,6 +52,20 @@ def test_swath_means_per_slice():
         swath(model, samples, 'cu', axis=0, width=0.)
 
 
+def test_swath_evidence():
+    model = _line_model()
+    samples = ConditioningData([5., 6., 25., 35.], [5.] * 4, [5.] * 4, [1., 3., 3., np.nan])
+    result = swath(model, samples, 'cu', axis=0, width=20.)
+    item, = result.to_evidence()
+    assert isinstance(item, EvidenceItem) and item.item_id == REPORT_ITEM_IDS['validation.SwathResult'][0]
+    assert item.kind == 'diagnostic'
+    payload = item.to_dict()['payload']
+    np.testing.assert_allclose(payload['centers'], [10., 30.])
+    np.testing.assert_allclose(payload['sample_mean'], [2., 3.])
+    assert payload['n_samples'] == [2, 1] and payload['metadata']['variable'] == 'cu'
+    assert not any(word in str(item.to_dict()).lower() for word in ('pass', 'fail'))
+
+
 def _holes():
     """Three vertical holes, four samples each; the value is the hole number."""
     x = np.repeat([10., 50., 90.], 4)
@@ -61,7 +75,7 @@ def _holes():
 
 def test_cross_validate_leaves_out_one_whole_hole():
     samples, hole_id = _holes()
-    samples.hole_id = hole_id                          # C1 field set after construction until A1 lands
+    samples = ConditioningData(samples.x, samples.y, samples.z, samples.values, hole_id=hole_id)
     samples.lith_id = np.ones(12, dtype=int)
     samples.domain_method = 'nearest_cell'
     seen = []

@@ -25,6 +25,7 @@ and cell volumes are required arguments.
 from __future__ import annotations
 
 import copy
+import warnings
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -243,7 +244,12 @@ class DomainEnsemble:
     # ------------------------------------------------------------------
 
     def to_evidence(self) -> List[EvidenceItem]:
-        """One item per ID in ``REPORT_ITEM_IDS['geological_uncertainty.DomainEnsemble']``."""
+        """One item per ID in ``REPORT_ITEM_IDS['geological_uncertainty.DomainEnsemble']``.
+
+        ``domain_volume_range_m3`` multiplies the scalar ``cell_volume`` by cell counts
+        over every id in the ensemble, so it includes any 'no material' id (cells above
+        topography); ignore that entry or pass an ensemble without such cells.
+        """
         meta = self.metadata
         lith_entropy = self.entropy()
         disagreement = self.most_likely_probability() < 1.  # cells where realizations differ
@@ -303,6 +309,9 @@ def run_perturbed_ensemble(geo_model: 'gp.data.GeoModel', perturb_fn: Callable[[
             (``DomainEnsemble.lith_at``); ``'logged'`` keeps the logged domain in every
             realization, so the ensemble should honour the logged contacts (use
             ``fixed_surface_points`` and report ``DomainEnsemble.logged_mismatch``).
+            ``'logged'`` without ``fixed_surface_points`` emits a ``UserWarning``,
+            because realizations can then contradict the logs; it is not an error,
+            since fixed contacts cannot guarantee zero mismatches at cell resolution.
         fixed_surface_points: Rows of ``geo_model.surface_points_copy`` (int indices or
             a bool mask, in that table's order) that are logged drillhole contacts.
             After ``perturb_fn`` their X/Y/Z are restored to the original values, so
@@ -326,6 +335,10 @@ def run_perturbed_ensemble(geo_model: 'gp.data.GeoModel', perturb_fn: Callable[[
         raise ValueError(f"sample_domains must be one of {SAMPLE_DOMAIN_OPTIONS}; got {sample_domains!r}")
     if not callable(perturb_fn):
         raise TypeError("perturb_fn must be callable as perturb_fn(model_copy, rng)")
+    if sample_domains == 'logged' and fixed_surface_points is None:
+        warnings.warn("sample_domains='logged' without fixed_surface_points: realizations are not tied to the "
+                      "logged contacts and can contradict the logs; pass fixed_surface_points and report "
+                      "DomainEnsemble.logged_mismatch", UserWarning, stacklevel=2)
 
     regular_grid = geo_model.grid.regular_grid
     resolution = tuple(int(r) for r in regular_grid.resolution)

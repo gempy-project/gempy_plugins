@@ -98,10 +98,11 @@ class TonnageGrade:
     metadata: dict = field(default_factory=dict)
 
     def to_evidence(self) -> List['EvidenceItem']:
-        """``T1-4.2(ii)`` (tonnage-weighted grade method and result), then ``T1-3.7(i)`` (density)."""
+        """``T1-4.2(ii)`` (tonnage-weighted grade method and result), ``T1-3.7(i)`` (density), then
+        ``T1-3.7(iv)`` (the dry/wet density basis, added to ``REPORT_ITEM_IDS`` at Gate 1)."""
         from gempy_plugins.wip.resource_reporting.contracts import REPORT_ITEM_IDS, EvidenceItem, EvidenceKind
 
-        method_id, density_id = REPORT_ITEM_IDS['tonnage.TonnageGrade']
+        method_id, density_id, basis_id = REPORT_ITEM_IDS['tonnage.TonnageGrade']
         units = self.metadata.get('units', {})
         return [
             EvidenceItem(method_id, EvidenceKind.TABLE,
@@ -114,6 +115,9 @@ class TonnageGrade:
             EvidenceItem(density_id, EvidenceKind.PARAMETER,
                          f"Tonnes computed from cell volume, volume fraction and {self.density_basis} density.",
                          dict(density_basis=self.density_basis, density=self.metadata.get('density', {}))),
+            EvidenceItem(basis_id, EvidenceKind.PARAMETER,
+                         f"Density, and so tonnes, are stated on a {self.density_basis} basis.",
+                         dict(density_basis=self.density_basis)),
         ]
 
 

@@ -161,6 +161,11 @@ def local_spacing(block_model: 'BlockModel', hole_xyz: np.ndarray, *, n_holes: i
     ``block_model.volume_fraction`` is populated, cells with no modelled material get
     NaN (C6 convention); otherwise every cell gets a value. ``n_holes`` is required and
     must not exceed the number of holes.
+
+    This is a cell-to-hole distance, not a hole-to-hole spacing, so it is not on the
+    same scale as ``nominal_spacing``: on a square hole grid of spacing ``s`` with
+    ``n_holes=4`` it is about ``0.7 s`` to ``0.75 s``, never ``s``. Rules that compare
+    it with a spacing must account for that.
     """
     from scipy.spatial import cKDTree
 
@@ -203,8 +208,9 @@ def hole_reference_points(samples: Any, *, point: str, mask: Optional[np.ndarray
         raise ValueError(f"point must be one of {list(REFERENCE_POINTS)}, got {point!r}")
     hole_id = getattr(samples, 'hole_id', None)
     if hole_id is None:
-        raise ValueError("samples.hole_id is required to group samples by hole; set it (e.g. "
-                         "samples.hole_id = ids) before calling hole_reference_points")
+        raise ValueError("samples.hole_id is required to group samples by hole; build the samples with "
+                         "ConditioningData(..., hole_id=ids) (or DrillholeSamples) before calling "
+                         "hole_reference_points")
     xyz = _sample_xyz(samples)
     hole_id = np.asarray(hole_id)
     if hole_id.shape != (len(xyz),):
