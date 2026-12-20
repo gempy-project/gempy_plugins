@@ -203,3 +203,19 @@ def test_grade_unit_and_density_basis_are_required():
                            density_correlation={}, mineralised_unit='lower')
     truth = make_synthetic_truth('dipping', (6, 4, 5), grade_unit='g/t', density_basis='wet', **kwargs)
     assert truth.units['grade'] == 'g/t' and truth.block_model.density_basis == 'wet'
+
+
+def test_model_kwargs_may_switch_scalar_gradients_on():
+    """``model_kwargs`` overrides the gradients-off default instead of clashing with it, so
+    ``truth.geo_model`` can serve geological coordinates (regression: duplicate keyword)."""
+    truth = make_synthetic_truth('faulted', (10, 4, 10), seed=0, range_m=40., log_mean=0., log_std=.5,
+                                 density_mean=2.7, density_std=.05, density_correlation=0.,
+                                 mineralised_unit='lower', grade_unit='%', density_basis='dry',
+                                 model_kwargs={'compute_gradients': True})
+    assert truth.geo_model.interpolation_options.evaluation_options.compute_scalar_gradient
+    default = make_synthetic_truth('faulted', (10, 4, 10), seed=0, range_m=40., log_mean=0., log_std=.5,
+                                   density_mean=2.7, density_std=.05, density_correlation=0.,
+                                   mineralised_unit='lower', grade_unit='%', density_basis='dry')
+    assert not default.geo_model.interpolation_options.evaluation_options.compute_scalar_gradient
+    np.testing.assert_array_equal(truth.block_model.lith, default.block_model.lith)
+    np.testing.assert_array_equal(truth.grade, default.grade, strict=False)

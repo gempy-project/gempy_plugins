@@ -28,7 +28,7 @@ from gempy_plugins.wip.resource_reporting.run_record import RunRecord  # noqa: E
 REPO_ROOT = Path(__file__).resolve().parents[4]
 RESOLUTION = (6, 4, 5)
 EXTENT = (0., 60., 0., 40., 0., 50.)
-FORBIDDEN_FRAGMENTS = ('complian', 'perc')   # no compliance claim and no standard name in any figure text
+FORBIDDEN_FRAGMENTS = ('complian', 'perc')   # no claim of meeting the standard and no standard name in any figure text
 
 
 @pytest.fixture(autouse=True)
@@ -70,7 +70,7 @@ def legend_labels(legend):
 
 
 def check_common(fig):
-    """Every figure: a caption slot, and no text claims compliance or names the standard."""
+    """Every figure: a caption slot, and no text claims to meet the standard or names it."""
     assert caption_of(fig).strip()
     for text in all_texts(fig):
         lowered = text.lower()

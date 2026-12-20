@@ -1,10 +1,17 @@
 """Component-wise Gaussian conditioning of the actual finite spectral model."""
+import numbers
+import warnings
 from dataclasses import asdict, dataclass
 
 import numpy as np
 
 from ..geological_coordinates._utils import fingerprint, positive_integer
 from .results import ConditionalGaussianRealizations, GaussianMoments
+
+
+class FiniteBasisWarning(UserWarning):
+    """The observations of a component pin down a large share of the finite spectral basis,
+    so conditional variances (and intervals built on them) are likely too small."""
 
 
 @dataclass
@@ -88,10 +95,30 @@ class ConditionalGaussianField:
     basis seeds. These are Monte Carlo basis errors, not solver errors; choose
     ``n_frequencies`` accordingly. See ``test_finite_feature_error_against_target_covariance``
     and ``test_dense_basis_matches_gstools_simple_kriging``.
+
+    **Basis load.** Every observation pins down part of the ``2F`` basis, and with exact
+    or low-noise data the conditional variance is then underestimated: in a synthetic
+    study with about 250 exact observations, 90 % intervals covered 0.74 to 0.90 over
+    three seeds with ``n_frequencies = 1024``, 0.87 to 0.96 with 16 times more, and
+    far less than nominal with every cell sampled. Each component's diagnostics record ``observations_per_frequency``
+    (``n / F``), ``effective_observations`` (``trace(Phi^T (C_oo + N)^+ Phi)``, which
+    equals the retained rank for exact data and shrinks as noise grows) and
+    ``effective_observations_per_frequency``. A ``FiniteBasisWarning`` (a
+    ``UserWarning``) is issued when the last exceeds ``basis_warning_ratio``, so a high
+    observation count with small noise warns, while noisy data load the basis less. The
+    remedy is a larger ``n_frequencies`` (or a noise variance that reflects the data).
+
+    ``basis_warning_ratio`` (default 0.2, ``None`` disables the warning) is a
+    numerical-health knob like ``rank_tolerance``, not a resource threshold: it only
+    decides whether the warning is issued and never changes a result. It is a rule of
+    thumb: in that study 0.2 fired on the every-cell-sampled replicate checked and on
+    2 of the 3 exact-data runs above (ratios 0.19 to 0.22), and stayed silent for the same
+    design with noise about 3 % of the sill (ratios 0.12 to 0.19), whose intervals
+    still lost about 0.04 of coverage to the finite basis. Lower it for a stricter check.
     """
 
     def __init__(self, simulator, observations, values, *, mean=0., noise_variance=0., rank_tolerance=1e-12,
-                 unknown_mean_variance=None):
+                 unknown_mean_variance=None, basis_warning_ratio=0.2):
         self.simulator = simulator
         self.embedding = simulator.embedding
         self.torch = torch = simulator.torch
@@ -106,6 +133,10 @@ class ConditionalGaussianField:
                                  "(prior variance of the per-component constant, in squared property units)")
             unknown_mean_variance = float(unknown_mean_variance)
         self.unknown_mean_variance = unknown_mean_variance
+        if basis_warning_ratio is not None and (isinstance(basis_warning_ratio, (bool, np.bool_))
+                                                or not isinstance(basis_warning_ratio, numbers.Real)
+                                                or not np.isfinite(basis_warning_ratio) or basis_warning_ratio <= 0):
+            raise ValueError("basis_warning_ratio must be None or a finite positive scalar")
         self.mean = float(mean)
         basis, coordinates, components = simulator._observation_basis(observations)
         values = np.asarray(values, dtype=float)
@@ -142,8 +173,12 @@ class ConditionalGaussianField:
                 projected = whitener.T @ phi
                 mean_coefficients = projected.T @ (whitener.T @ centered)
                 block = _ConditioningBlock(indices, phi, whitener, projected, mean_coefficients, torch.sqrt(noise_block))
+                effective = float((projected ** 2).sum())
                 summary = dict(component=int(component), observations=len(indices),
                                exact_observations=int(np.sum(noise[indices] == 0)),
+                               observations_per_frequency=len(indices) / simulator.n_frequencies,
+                               effective_observations=effective,
+                               effective_observations_per_frequency=effective / simulator.n_frequencies,
                                retained_rank=int(retained.sum()),
                                retained_condition_number=float(eigenvalues[-1] / eigenvalues[0]) if len(eigenvalues) else None)
                 if unknown_mean_variance is not None:
@@ -155,6 +190,18 @@ class ConditionalGaussianField:
                     summary['mean_information'] = information
                 self._blocks[int(component)] = block
                 self.diagnostics.append(summary)
+        loaded = [d for d in self.diagnostics if basis_warning_ratio is not None
+                  and d['effective_observations_per_frequency'] > basis_warning_ratio]
+        if loaded:
+            worst = max(loaded, key=lambda d: d['effective_observations_per_frequency'])
+            warnings.warn(FiniteBasisWarning(
+                "Conditioning data pin down a large share of the finite spectral basis; conditional variances "
+                "are likely too small (increase n_frequencies).\n"
+                f"{len(loaded)} of {len(self.diagnostics)} component(s) exceed basis_warning_ratio="
+                f"{basis_warning_ratio}; worst: component {worst['component']} with {worst['observations']} "
+                f"observations, effective {worst['effective_observations']:.1f} for n_frequencies="
+                f"{simulator.n_frequencies} (ratio {worst['effective_observations_per_frequency']:.2f})."),
+                stacklevel=3)
         fingerprint_metadata = dict(basis=simulator.basis_fingerprint, mean=self.mean, rank_tolerance=rank_tolerance)
         if unknown_mean_variance is not None:
             fingerprint_metadata['unknown_mean_variance'] = unknown_mean_variance
@@ -164,6 +211,7 @@ class ConditionalGaussianField:
                               conditioning_fingerprint=fingerprint(fingerprint_metadata,
                                                                    coordinates, components, values, noise),
                               unknown_mean_variance=unknown_mean_variance, n_features=self.n_features,
+                              basis_warning_ratio=basis_warning_ratio,
                               estimation_method=self.estimation_method)
 
     # ------------------------------------------------------------------

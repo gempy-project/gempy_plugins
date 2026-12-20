@@ -48,6 +48,31 @@ def test_worked_example_through_build_statement():
     assert "reference point 'in situ'" in formatted.notes[0]
 
 
+def test_contained_note_only_with_the_contained_column():
+    """The generated note mentions contained content only when that column is shown
+    (regression: it was emitted for tonnes-and-grades tables too)."""
+    full = format_statement(three_categories(), sf=2)
+    assert ("Grades are tonnage-weighted; contained content is computed from unrounded tonnes and grades, "
+            "then rounded.") in full.notes
+    without = format_statement(three_categories(), sf=2, columns=('tonnes', 'grades'))
+    assert 'Grades are tonnage-weighted.' in without.notes
+    assert not any('contained' in note for note in without.notes)
+    assert without.columns == ('Category', 'Tonnes', 'cu grade')
+
+
+def test_value_label_renames_headers_and_note_only():
+    default = format_statement(three_categories(), sf=2, columns=('tonnes', 'grades'))
+    quality = format_statement(three_categories(), sf=2, columns=('tonnes', 'grades'), value_label='quality')
+    assert quality.columns == ('Category', 'Tonnes', 'cu quality')
+    assert quality.rows == default.rows                                   # figures are unchanged
+    assert 'Quality values are tonnage-weighted.' in quality.notes
+    assert quality.record['value_label'] == 'quality' and default.record['value_label'] == 'grade'
+    assert quality.term_flags == []
+    for bad in ('', '  ', None):
+        with pytest.raises(ValueError, match='value_label'):
+            format_statement(three_categories(), sf=2, value_label=bad)
+
+
 def test_inferred_rows_are_qualified():
     formatted = format_statement(single_cell_statement('inferred'), sf=2)
     assert formatted.rows == [('Inferred', 'approximately 11 Mt', 'approximately 8.2 %', 'approximately 890 kt')]

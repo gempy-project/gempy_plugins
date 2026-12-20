@@ -307,7 +307,10 @@ def _build_truth(geometry, resolution, *, seed, range_m, specs, correlation, den
     mixing = _psd_cholesky(joint)
 
     resolution = tuple(int(n) for n in resolution)
-    geo_model = make_geological_model(geometry, resolution, compute_gradients=False, **dict(model_kwargs or {}))
+    # Gradients are off by default (the truth needs only lith/fault blocks); a caller that
+    # wants to reuse ``truth.geo_model`` for geological coordinates may switch them on.
+    geo_kwargs = {'compute_gradients': False, **dict(model_kwargs or {})}
+    geo_model = make_geological_model(geometry, resolution, **geo_kwargs)
     grid = geo_model.grid.regular_grid
     raw = geo_model.solutions.raw_arrays
     centers = np.asarray(grid.values, dtype=float)

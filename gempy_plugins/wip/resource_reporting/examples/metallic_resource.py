@@ -12,7 +12,7 @@ extrapolation figure, a rounded statement and a run record indexed by Table 1 it
    :class: note
 
    :Install: ``pip install "gempy_plugins[resource-reporting,resource-reporting-viz]"``
-             (the ``-viz`` extra is only needed for the figures)
+             (both extras: the example imports matplotlib for its figures)
    :Beyond core GemPy: ``gempy_plugins`` (drillholes, compositing, block model, estimation
                        on geological coordinates and the resource-reporting helpers),
                        ``torch`` (the in-house spectral Gaussian-field engine),
@@ -78,7 +78,6 @@ from gempy_plugins.property_estimation.compositing import composite
 from gempy_plugins.property_estimation.declustering import (
     cell_declustering_weights, declustered_mean, declustering_curve)
 from gempy_plugins.property_estimation.drillholes import DrillholeSamples
-from gempy_plugins.property_estimation.examples.geological_models import make_geological_model
 from gempy_plugins.property_estimation.gaussian_fields import GaussianCovariance, GaussianFieldSimulator
 from gempy_plugins.property_estimation.geological_coordinates import (
     AnisotropicGraph, GeologicalEmbedding, GeologicalMetricField)
@@ -120,7 +119,7 @@ DECLUSTER_CURVE_M = (5.0, 10.0, 20.0, 40.0)   # CP-defined for this synthetic ex
 # Estimation (variogram-like choices; in a real study fitted to the composites)
 ANISOTROPY_RATIO = 2.0            # CP-defined for this synthetic example (along-bedding / across-bedding range)
 LENGTH_SCALE_M = 9.0              # CP-defined for this synthetic example (across-bedding Gaussian length scale)
-NUGGET_FRACTION = 0.3             # CP-defined for this synthetic example (share of the sill treated as noise)
+NUGGET_FRACTION = 0.3             # CP-defined for this synthetic example (noise variance / sill, added on top of the sill)
 UNKNOWN_MEAN_FACTOR = 10.0        # CP-defined for this synthetic example (prior variance of the local mean / sill)
 N_FREQUENCIES = 1024              # CP-defined for this synthetic example (finite-feature basis size)
 N_REALIZATIONS = 64               # CP-defined for this synthetic example
@@ -176,7 +175,7 @@ RESOLUTION = (25, 10, 25)          # 4 m cells over 100 x 40 x 100 m
 truth = make_synthetic_truth(             # parameters of the synthetic world, unknown to the CP
     'faulted', RESOLUTION, seed=5, range_m=45., log_mean=-0.2, log_std=0.7, density_mean=2.75, density_std=0.07,
     density_correlation=0.5, mineralised_unit='lower', grade_unit='%', density_basis='dry', grade_name='cu',
-    anisotropy=(1., 0.5))
+    anisotropy=(1., 0.5), model_kwargs=dict(compute_gradients=True))   # gradients: see the CP's model below
 print(f"Truth: {truth.covariance['model']} covariance of the normal scores, practical range "
       f"{truth.covariance['practical_range']} m, {truth.covariance['n_frequencies']} spectral features")
 
@@ -234,15 +233,15 @@ print(f"{len(samples)} intervals in {len(samples.holes)} holes; desurvey: {sampl
 # %%
 # The CP's structural model
 # -------------------------
-# The domains come from a GemPy model. For brevity the CP's model here has the same
-# geometry as the one that generated the truth, computed with scalar-field gradients
-# so that geological coordinates can be built on it. A real study would interpolate
-# it from logged contacts (``campaign.contacts``) and mapping, and that model would
+# The domains come from a GemPy model. For brevity the CP's model here is the GemPy
+# model that generated the truth (``truth.geo_model``), computed with scalar-field
+# gradients so that geological coordinates can be built on it. A real study would
+# interpolate it from logged contacts (``campaign.contacts``) and mapping, and that model would
 # differ from the truth. GemPy records how the model was built, but the assumptions
 # behind it are a CP note (``T1-4.1(i)`` has no automatic producer).
 
 # %%
-geo_model = make_geological_model('faulted', RESOLUTION, compute_gradients=True)
+geo_model = truth.geo_model
 units = list(geo_model.structural_frame.elements_names)
 LOWER = units.index('lower') + 1                      # lith id of the mineralised unit
 block_model = BlockModel.from_geo_model(geo_model)    # every domain, waste included
@@ -258,8 +257,8 @@ print('Block-model domains (lith, fault) -> cells:',
 # %%
 # Compositing at domain contacts
 # ------------------------------
-# Composites break at every change of logged unit, so no composite mixes ore and
-# waste. The logged domain is the unit only, so in a hole that crosses the fault inside
+# Composites break at every change of logged unit, so no composite mixes mineralised
+# material and waste. The logged domain is the unit only, so in a hole that crosses the fault inside
 # the ``lower`` unit a composite can straddle the fault; it later takes the domain of the
 # cell that holds its midpoint. The length and the residual rule are the CP's choices
 # (``T1-4.2(ii)``).
@@ -274,7 +273,9 @@ print(compositing_report.to_evidence()[0].summary)
 # ------------------------------------------------
 # ``capping_diagnostics`` describes the upper tail and the effect of the candidate
 # caps; it applies none. The CP then picks one, and ``cap`` records its effect
-# (``T1-4.2(ii)``).
+# (``T1-4.2(ii)``). The cap is assessed on the pooled ``lower``-unit composites of
+# both fault blocks, a CP choice; the west block is the richer one, and in this run
+# the cap acts there only.
 
 # %%
 logged = composites.logged_domain.astype(int)
@@ -702,7 +703,9 @@ print(formatted.to_markdown())
 # %%
 # The change since the previous statement (``T1-4.5(vi)``). Here the "previous"
 # statement is the same model reported at the earlier cut-off of
-# ``PREVIOUS_CUTOFF_PCT``; in practice it is the last published statement.
+# ``PREVIOUS_CUTOFF_PCT``; in practice it is the last published statement. It is
+# combined with the same shell but leaves out the minimum-contiguous-volume step,
+# which removes no cell in this run, so the two statements compare like with like.
 
 # %%
 previous_test = combine(apply_cutoff(block_model, CutoffRule('cu', '>=', PREVIOUS_CUTOFF_PCT, basis='previous '
@@ -744,7 +747,7 @@ print(f"Reported cells: estimate {reported_tg.grade['cu']:.3f} % Cu, truth {true
 # %%
 record.add('T1-4.1(i)', 'note', dict(model='make_geological_model("faulted")', resolution=list(RESOLUTION),
                                      units=units, domains={k: list(v) for k, v in DOMAINS.items()}),
-           summary='Structural model: two layers and a vertical fault, interpolated by GemPy; same geometry as '
+           summary='Structural model: two layers and a vertical fault, interpolated by GemPy; the model of '
                    'the synthetic truth (a real study builds it from logged contacts).')
 record.add('T1-3.7(i)', 'note', dict(method='mean measured dry density of composites per logged unit',
                                      density_t_m3={units[k - 1]: v for k, v in density_by_unit.items()}),
@@ -795,21 +798,33 @@ print(f"\n{len(record.items)} evidence items written to {OUT / 'run_record.json'
 # Built with
 # ----------
 # The package versions this page was generated with. Plugin APIs can change
-# independently of core GemPy, so compare these against your own environment. The
-# same versions are in the run record as the software evidence (``T1-4.2(iv)``).
+# independently of core GemPy, so compare these against your own environment. Each
+# line shows the installed metadata (``importlib.metadata``) and the module actually
+# imported (its ``__version__`` and folder); with editable installs the two can
+# differ, and the imported one is the code that ran. The same versions are in the run
+# record as the software evidence (``T1-4.2(iv)``), which flags any difference.
 
 # %%
+import sys
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 for package in ("gempy", "gempy_engine", "gempy_plugins", "numpy", "scipy", "torch", "matplotlib"):
     try:
-        print(f"{package:<15} {version(package)}")
+        installed = version(package)
     except PackageNotFoundError:
-        print(f"{package:<15} not installed")
+        installed = "not installed"
+    module = sys.modules.get(package)
+    source = getattr(module, '__file__', None)
+    imported = ("not imported" if module is None else
+                f"{getattr(module, '__version__', '?')} ({Path(source).parent if source else 'no file'})")
+    print(f"{package:<15} installed metadata {installed:<40} imported {imported}")
 
 (software,) = record.by_item('T1-4.2(iv)')[-1:]
 print(f"\nRun record {record.metadata['run_id']}: {software.summary}")
 for package, installed in software.payload['packages'].items():
-    print(f"  {package:<15} {installed or 'not installed'}")
+    module = software.payload['imported'][package]
+    print(f"  {package:<15} installed metadata {installed or 'not installed':<40} "
+          f"imported {module['version'] if module else 'not imported'}")
 print(f"Python {software.payload['python']} on {software.payload['platform']}")
 print('T1-4.2(iv) evidence:', [item.summary for item in index['T1-4.2(iv)']])

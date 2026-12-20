@@ -1,11 +1,12 @@
-# resource_reporting: design and frozen contracts (Wave 0, amended at Gates 1 and 2)
+# resource_reporting: design and frozen contracts (Wave 0, amended at Gates 1, 2 and 3)
 
 Status: **wip, unstable API.** This page freezes the shared contracts C1–C12 so the
 Wave 1 packages can be built in parallel. If a Wave 1 package needs to change a
 contract, flag it at the wave gate. Do not change it silently. Amendments and
 additions approved at Gate 1 (Wave 1 integration) are marked **(Gate 1)**; they are
 binding for Wave 2. Those approved at Gate 2 (Wave 2 integration) are marked
-**(Gate 2)** and are binding for Wave 3.
+**(Gate 2)** and are binding for Wave 3. Those made at Gate 3 (Wave 3 integration)
+are marked **(Gate 3)** and are binding for Wave 4.
 
 The package is **not a compliance tool**. It records evidence that a Competent Person
 (CP) can use when preparing a disclosure oriented to the PERC Reporting Standard 2021.
@@ -24,6 +25,10 @@ Classification and every threshold remain the CP's decision.
   `spacing`, and **(Gate 2)** `classification` and every `rpeee` module including
   `rpeee.pit_shell`). Memory or formatting knobs
   elsewhere, such as chunk sizes or JSON indent, may keep numeric defaults.
+  **(Gate 3)** So may numerical-health knobs outside those modules, such as
+  `rank_tolerance`, `basis_warning_ratio` or the block model's on-surface centre
+  tolerance: they decide solver tolerances or whether a warning fires, never a
+  result the CP reports. Each states that in its docstring.
 - **No text of the standard.** Do not commit the standard's text or quote it in code or
   docs. Table 1 items get namespaced IDs plus a paraphrase of at most 8 words in our own
   words.
@@ -841,6 +846,85 @@ the samples the neighbourhood selects.
   misstate derived uncertainty where variables are correlated.
 - The constraining shell includes waste; always combine it with a cut-off.
 
+## Gate 3 additions (Wave 3 integration)
+
+### Library changes (all additive)
+
+- **E1 `_build_truth`.** `model_kwargs` may override `compute_gradients` (default
+  still `False`), so `truth.geo_model` can carry scalar gradients; the metallic
+  example now uses it instead of rebuilding the model.
+- **C5 `format_statement`.** The generated note mentions contained content only
+  when `'contained'` is in `columns`. New keyword `value_label='grade'` sets the
+  column headers (`'<var> <value_label>'`) and the note wording, e.g. `'quality'`
+  for industrial minerals; recorded as `record['value_label']`. Default output is
+  unchanged.
+- **C3 `BlockModel.from_geo_model(supersample > 1)`.** A cell centre where the field
+  evaluator and `lith_block` disagree is accepted when its scalar lies within 1 % of
+  the scalar change across the cell of a surface value and its `lith_block` unit is
+  met at the cell's face points; `lith_block` stands there. Recorded as
+  `metadata['centres_on_surface_from_lith_block']` and
+  `metadata['centre_check_tolerance_cells']` (the private constant
+  `_SURFACE_TOLERANCE_CELLS`). Any other disagreement still raises, naming the flat
+  cell indices. This removes the one refusal of the full evaluation (a/2, truth
+  seed 1013).
+- **C9 `RunRecord.software_versions`.** The payload adds `imported` (name ->
+  `{version, path}` for modules already in `sys.modules`, else `None`; nothing new
+  is imported) and `version_mismatch` (names whose imported `__version__` differs
+  from installed metadata, local `+...` labels ignored); the summary names them.
+  `gempy_plugins.__version__` is set to `gempy.__version__` in
+  `gempy_plugins/__init__.py`, so its imported version is gempy's; decide at G1.
+- **A2 conditioning.** Each entry of `ConditionalGaussianField.diagnostics` adds
+  `observations_per_frequency` (`n / F`), `effective_observations`
+  (`trace(P^T P)` with `P = W^T phi_o`; the retained rank for exact data, smaller
+  with noise) and `effective_observations_per_frequency`. A `FiniteBasisWarning`
+  (`UserWarning`, exported from `gaussian_fields`) fires when the last exceeds
+  `basis_warning_ratio` (keyword of `condition` and the constructor, default 0.2,
+  `None` disables; recorded in metadata). With the full evaluation configuration it
+  fired on an a/4 replicate and stayed silent at 2a, a/2 and clustered (one seed
+  each); with exact data at a/2 it fired on 2 of 3 seeds (ratios 0.19 to 0.22), so
+  it is a rule of thumb. The matched-basis control arms switch it off because the
+  truth lies in that basis.
+
+### Examples, tests and audits
+
+- Each example runs once in the suite: the metallic example in a subprocess
+  (`tests/test_examples_smoke.py`, with loose narrative checks read from its run
+  record and evidence index), the industrial example in-process for its namespace
+  checks (`tests/test_example_industrial_smoke.py`). Both skip when
+  `RR_SKIP_EXAMPLES` is set to anything but `0`, and both have a 90 s budget; they
+  take about 4 s and 8 s on CPU.
+- The "Built with" cells print installed metadata next to the imported module's
+  `__version__` and folder, as `software_versions` records them.
+- `examples/__init__.py` is a shared file owned by integration; whether the
+  examples ship as a package is decided at G1.
+- The wording audit has no per-file allowlist; the test strings it flagged were
+  reworded. `PROSE_EXEMPTIONS` (DESIGN.md, 80 KB) is accepted until G1.
+- Engine `n_samples` (C6) keeps its frozen meaning, every observation of the
+  node's component, and the guide says so; a neighbourhood count would be a new key.
+
+### Evaluation and RESULTS.md
+
+- `evaluation/RESULTS.md` was not regenerated at Gate 3. Against the integrated
+  tip it is stale in the recorded commit and in M6 (the supersample refusal count
+  goes from 1 to 0 and that replicate's supersampled volume enters the mean); a
+  regenerated file is expected to list the `FiniteBasisWarning` under Failures and
+  warnings (it fired on the a/4 replicate checked). Coverage numbers do not change: the warning never alters
+  results. The quick configuration raises no warning.
+- The guide quotes the headline coverage range once, as of the recorded run, and
+  points to RESULTS.md for the current numbers.
+
+### Deferred (not done at Gate 3)
+
+- Appendix 4 IDs `T1-A4.1(iv)`, `(vi)`, `(viii)` in `TABLE1_ITEMS` (paraphrases
+  must be checked against the standard); the guide explains how to record them.
+- `rpeee.min_contiguous_volume(by_product=...)`; the industrial example keeps its
+  per-product workaround.
+- A `UserWarning` in `PropertyRealizations.from_conditional_gaussian` when a
+  transform is given with an unknown-mean posterior; the guide states the rule.
+- A per-domain sample option for `assess_extrapolation`.
+- `run_evaluation.py` reporting heuristics (`_SATURATED_SHARE`, the 0.5 split, the
+  half-of-bins rule) stay module constants.
+
 ## Environment notes
 
 - **Baseline suite.** Run
@@ -848,13 +932,15 @@ the samples the neighbourhood selects.
   The Wave 0 tip gave 204 passed, 4 skipped; the stacked Wave 1 tip gave 465 passed,
   5 skipped; after the Wave 1 integration it gives 476 passed, 5 skipped (the
   Wave 2 baseline). The stacked Wave 2 tip gave 756 passed, 5 skipped; after the
-  Wave 2 integration it gives **769 passed, 5 skipped** (the Wave 3 baseline). Without `--ignore`, collection stops at
+  Wave 2 integration it gives **769 passed, 5 skipped** (the Wave 3 baseline). The
+  stacked Wave 3 tip gave 845 passed, 1 failed, 5 skipped; after the Wave 3
+  integration it gives **855 passed, 5 skipped** (the Wave 4 baseline). Without `--ignore`, collection stops at
   `archive/map2gempy/tests/test_map2loop.py` (`ModuleNotFoundError: gempy.core.grid_modules`).
 - **gempy_probability** fails to import in `~/.venv/2025` (arviz 1.x expects a
   different matplotlib). B3 must keep it optional and test the adapter with plain
   arrays.
 
-## Ownership (Waves 1 and 2)
+## Ownership (Waves 1 to 3)
 
 | Package | Files |
 |---|---|
@@ -874,6 +960,12 @@ the samples the neighbourhood selects.
 | C6 (Wave 2) | `plotting.py` |
 | C7 (Wave 2) | `property_estimation/multivariate.py` |
 | E2 (Wave 2) | `evaluation/metrics.py` |
+| F1 (Wave 3) | `examples/metallic_resource.py` |
+| F2 (Wave 3) | `examples/industrial_mineral_quality.py` |
+| F3 (Wave 3) | `evaluation/{pipeline,run_evaluation}.py`, `evaluation/configs/*.json`, `evaluation/RESULTS.md` |
+| F4 (Wave 3) | `docs/resource_reporting_guide.rst`, `README.rst` |
+| F5 (Wave 3) | `tests/test_integration_e2e.py`, `tests/test_audits.py` |
+| Integration (Wave 3) | `examples/__init__.py`, `tests/test_examples_smoke.py`, `tests/test_example_industrial_smoke.py`, and the Gate 3 library changes above |
 
 Each package also owns `tests/test_<module>.py`, under `property_estimation/tests/` or
 `wip/resource_reporting/tests/`. Shared files (`__init__.py` exports, README tables,

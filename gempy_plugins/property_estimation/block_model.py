@@ -115,8 +115,13 @@ class BlockModel:
           the ``s**3`` sub-points. The error of a contact volume is bounded by the
           cells the contact crosses times ``1 / s`` of their volume.
         * Before using sub-points, the same evaluation is checked at the cell centres
-          against ``lith_block``/``fault_block``; any disagreement raises
-          ``ValueError``. A sub-point whose fault-side pattern never occurs at a cell
+          against ``lith_block``/``fault_block``. A centre lying on a surface (its
+          scalar within a small numerical tolerance, 1 % of the scalar change across
+          the cell, of a surface value, and its ``lith_block`` unit met inside the
+          cell) may be rounded to the other side by the evaluator; ``lith_block``
+          stands for it and the count is recorded in
+          ``metadata['centres_on_surface_from_lith_block']``. Any other disagreement
+          raises ``ValueError`` naming the flat cell indices. A sub-point whose fault-side pattern never occurs at a cell
           centre takes its cell's ``fault_block`` id; how many did so is recorded in
           ``metadata['fault_subpoints_from_cell']``.
         * Topography (``regular_grid.mask_topo``, True above the surface) is applied
@@ -292,6 +297,37 @@ class BlockModel:
 
 # Number of sub-points evaluated per call of the field evaluator (memory knob, not a threshold).
 _EVALUATION_CHUNK = 200_000
+# Numerical tolerance of the cell-centre check, not a threshold: a centre whose scalar
+# value lies within this fraction of the scalar change across its cell of a surface
+# value counts as lying on that surface, where ``lith_block`` (activation of the
+# engine) and the field evaluator may round to different sides. Measured mismatches
+# were about 1e-4 of a cell.
+_SURFACE_TOLERANCE_CELLS = 1e-2
+
+
+def _centres_on_surfaces(evaluator, centers, spacing, classify, lith):
+    """Which of ``centers`` (disagreeing with ``lith``) lie on a surface, and the distance.
+
+    Returns ``(on_surface, distance)``: ``distance`` is ``min |s - isovalue| / change``
+    over stacks and surface values, with ``change`` the largest change of the stack's
+    scalar across the cell along one axis (centre +- half a cell); ``on_surface`` also
+    needs ``lith`` to be a unit met inside the cell at those six face points.
+    """
+    values = np.asarray(evaluator(centers), dtype=float)                       # (S, m)
+    offsets = np.concatenate([np.diag(spacing / 2.), -np.diag(spacing / 2.)])  # (6, 3)
+    faces = (centers[:, None, :] + offsets[None, :, :]).reshape(-1, 3)
+    face_values = np.asarray(evaluator(faces), dtype=float).reshape(len(values), len(centers), 6)
+    change = np.max(np.abs(face_values[:, :, :3] - face_values[:, :, 3:]), axis=2)    # (S, m)
+    distance = np.full(len(centers), np.inf)
+    for stack, isovalues in enumerate(evaluator.stack_isovalues):
+        isovalues = np.asarray(isovalues.detach().cpu().numpy() if hasattr(isovalues, 'detach') else isovalues,
+                               dtype=float).reshape(-1)
+        gap = np.min(np.abs(values[stack][:, None] - isovalues[None, :]), axis=1)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            distance = np.fmin(distance, np.where(change[stack] > 0, gap / change[stack], np.inf))
+    face_ids = classify(faces)[0].reshape(len(centers), 6)
+    met = np.any(face_ids == np.asarray(lith)[:, None], axis=1)
+    return (distance <= _SURFACE_TOLERANCE_CELLS) & met, distance
 
 
 def _supersampled_fractions(geo_model, centers, spacing, lith, fault, supersample):
@@ -318,10 +354,19 @@ def _supersampled_fractions(geo_model, centers, spacing, lith, fault, supersampl
 
     n_cells = len(centers)
     center_lith, center_sides = classify(centers)
-    if not np.array_equal(center_lith, lith):
-        bad = int(np.sum(center_lith != lith))
-        raise ValueError(f"The field evaluator disagrees with lith_block in {bad} of {n_cells} cell centres; "
-                         f"supersampling is not supported for this model (use supersample=1)")
+    disagree = np.flatnonzero(center_lith != lith)
+    on_surface = np.zeros(0, dtype=np.int64)
+    if disagree.size:
+        accepted, distance = _centres_on_surfaces(evaluator, centers[disagree], spacing, classify, lith[disagree])
+        if not np.all(accepted):
+            off = disagree[~accepted]
+            shown = ', '.join(f"{int(i)} ({d:.3g} of a cell from a surface)"
+                              for i, d in zip(off[:10], distance[~accepted][:10]))
+            raise ValueError(f"The field evaluator disagrees with lith_block in {off.size} of {n_cells} cell "
+                             f"centres away from any surface (beyond {_SURFACE_TOLERANCE_CELLS} of a cell); flat "
+                             f"cell indices: {shown}{' ...' if off.size > 10 else ''}. Supersampling is not "
+                             f"supported for this model (use supersample=1)")
+        on_surface = disagree             # the lith_block id stands for these centres
     n_faults = center_sides.shape[1]
     pattern_to_fault = {}
     if n_faults:
@@ -364,5 +409,7 @@ def _supersampled_fractions(geo_model, centers, spacing, lith, fault, supersampl
         counts.setdefault((int(l), int(f)), np.zeros(n_cells))
     fractions = {key: value / n_sub for key, value in sorted(counts.items())}
     extra = dict(volume_fraction_method='subcell_midpoints', subpoints_per_cell=int(n_sub),
-                 evaluator='gempy.prepare_field_evaluator', fault_subpoints_from_cell=from_cell)
+                 evaluator='gempy.prepare_field_evaluator', fault_subpoints_from_cell=from_cell,
+                 centres_on_surface_from_lith_block=int(on_surface.size),
+                 centre_check_tolerance_cells=_SURFACE_TOLERANCE_CELLS)
     return fractions, extra

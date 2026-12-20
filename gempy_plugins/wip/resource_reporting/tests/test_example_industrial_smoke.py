@@ -1,18 +1,21 @@
 """Smoke test of ``examples/industrial_mineral_quality.py`` (owner: F2).
 
-The example is executed in-process with ``runpy`` (matplotlib on the Agg backend) and
-checked through facts in its namespace, never through ``run_id`` or ``created_utc``.
-Set ``RR_SKIP_EXAMPLES`` to skip running it; the source checks (gallery convention,
-wording) always run, since they only parse the file.
+The example is executed once, in-process with ``runpy`` (matplotlib on the Agg backend),
+and checked through facts in its namespace, never through ``run_id`` or ``created_utc``.
+It is therefore not in ``test_examples_smoke.EXAMPLES``, but it shares that file's skip
+rule (``RR_SKIP_EXAMPLES`` set to anything but ``0``) and runtime budget. The source
+checks (gallery convention, wording) always run, since they only parse the file.
 """
 import ast
 import math
-import os
 import re
+import time
 from pathlib import Path
 
 import numpy as np
 import pytest
+
+from .test_examples_smoke import SKIP_EXAMPLES, SKIP_REASON, TIME_LIMIT_S
 
 EXAMPLE = Path(__file__).resolve().parent.parent / 'examples' / 'industrial_mineral_quality.py'
 PRODUCTS = ('high-calcium limestone', 'raw-mix feed')
@@ -51,7 +54,7 @@ def test_example_follows_gallery_convention():
 def test_example_wording():
     lowered = _source().lower()
     # The forbidden labels are assembled from parts so this file never contains them.
-    for phrase in ('compli' + 'ant', 'perc ' + 'classification', 'compliance ' + 'with'):
+    for phrase in ('compli' + 'ant', 'perc ' + 'classification', 'com' + 'pliance with'):
         assert phrase not in lowered, phrase
     assert 'not a compliance tool' in lowered
     assert 'no co-kriging' in lowered
@@ -63,10 +66,13 @@ def test_example_wording():
 # execution
 # ---------------------------------------------------------------------------
 
+_ELAPSED = {}
+
+
 @pytest.fixture(scope='module')
 def namespace():
-    if os.environ.get('RR_SKIP_EXAMPLES'):
-        pytest.skip('RR_SKIP_EXAMPLES is set')
+    if SKIP_EXAMPLES:
+        pytest.skip(SKIP_REASON)
     pytest.importorskip('gstools')
     matplotlib = pytest.importorskip('matplotlib')
     matplotlib.use('Agg')
@@ -74,10 +80,17 @@ def namespace():
 
     import matplotlib.pyplot as plt
 
+    start = time.monotonic()
     try:
-        yield runpy.run_path(str(EXAMPLE), run_name='__main__')
+        result = runpy.run_path(str(EXAMPLE), run_name='__main__')
+        _ELAPSED['seconds'] = time.monotonic() - start
+        yield result
     finally:
         plt.close('all')
+
+
+def test_runs_within_budget(namespace):
+    assert _ELAPSED['seconds'] < TIME_LIMIT_S, f"took {_ELAPSED['seconds']:.0f} s (budget {TIME_LIMIT_S} s)"
 
 
 def test_non_additive_modulus_is_refused(namespace):

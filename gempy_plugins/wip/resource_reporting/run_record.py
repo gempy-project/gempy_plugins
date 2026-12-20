@@ -82,6 +82,15 @@ class RunRecord:
         Versions are read from package metadata, so nothing is imported. A package that is
         not installed is recorded with version ``None``. The Python version and platform
         are recorded too. The item is appended to the record and returned.
+
+        Installed metadata can lag the code in use with editable installs, so for every
+        name whose module is already imported (``sys.modules``; nothing new is imported)
+        ``payload['imported']`` also records its ``__version__`` and source path, and
+        ``payload['version_mismatch']`` lists the names whose imported version differs
+        from the installed metadata (compared without the local ``+...`` label, which
+        builds such as torch's ``+cu130`` add to ``__version__`` only); the summary
+        names them. Modules not imported are recorded as ``None`` there. A package's
+        ``__version__`` is recorded as the package sets it.
         """
         from importlib import metadata
 
@@ -94,11 +103,19 @@ class RunRecord:
                 versions[name] = metadata.version(name)
             except metadata.PackageNotFoundError:
                 versions[name] = None
+        imported = {name: _imported_module(name) for name in names}
+        mismatch = sorted(name for name, module in imported.items()
+                          if module is not None and module['version'] is not None
+                          and _public(module['version']) != _public(versions[name]))
         missing = sorted(n for n, v in versions.items() if v is None)
         summary = f"Installed versions of {len(versions) - len(missing)} of {len(versions)} packages recorded"
         summary += f" (not installed: {', '.join(missing)})." if missing else "."
+        if mismatch:
+            summary += (" Imported version differs from installed metadata for "
+                        + ', '.join(f"{n} ({imported[n]['version']} imported, {versions[n] or 'no metadata'} "
+                                    f"installed)" for n in mismatch) + '.')
         payload = dict(packages=versions, python=platform.python_version(), platform=platform.platform(),
-                       implementation=sys.implementation.name)
+                       implementation=sys.implementation.name, imported=imported, version_mismatch=mismatch)
         (item_id,) = REPORT_ITEM_IDS['RunRecord.software_versions']
         return self.add(item_id, EvidenceKind.SOFTWARE, payload, summary=summary)
 
@@ -173,3 +190,27 @@ class RunRecord:
 def _cell(value: Any) -> str:
     text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, ensure_ascii=False)
     return text.replace('|', '\\|').replace('\n', ' ')
+
+
+def _imported_module(name: str) -> Optional[Dict[str, Optional[str]]]:
+    """``__version__`` and source directory of an already imported module, else ``None``.
+
+    The distribution name is mapped to a module name by replacing ``-`` with ``_``; only
+    ``sys.modules`` is read, so nothing is imported.
+    """
+    module = sys.modules.get(name.replace('-', '_'))
+    if module is None:
+        return None
+    version = getattr(module, '__version__', None)
+    source = getattr(module, '__file__', None)
+    if source:
+        path = str(Path(source).resolve().parent)
+    else:                                            # namespace package
+        locations = list(getattr(module, '__path__', None) or ())
+        path = str(Path(locations[0]).resolve()) if locations else None
+    return dict(version=None if version is None else str(version), path=path)
+
+
+def _public(version: Optional[str]) -> Optional[str]:
+    """Version string without its local label (``'2.11.0+cu130'`` -> ``'2.11.0'``)."""
+    return None if version is None else version.split('+', 1)[0]

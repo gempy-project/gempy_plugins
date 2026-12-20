@@ -8,7 +8,7 @@ Resource reporting (work in progress)
    deprecation.
 
 Evidence and paperwork helpers for Mineral Resource estimates built with GemPy. The
-evidence is organised for a disclosure under the PERC Reporting Standard 2021.
+evidence is organised for a disclosure oriented to the PERC Reporting Standard 2021.
 From a computed GemPy model and drillhole data, the package helps you record:
 
 * confidence indicators per cell (kriging variance, slope of regression, kriging

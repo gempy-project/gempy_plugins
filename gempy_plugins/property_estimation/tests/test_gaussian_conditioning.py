@@ -169,3 +169,33 @@ def test_conditional_cpu_cuda_parity():
     assert actual.observation_values.is_cuda
     np.testing.assert_allclose(actual.values.cpu(), cpu.simulate(realizations=8, seed=7).values, atol=1e-9)
     np.testing.assert_allclose(gpu.moments(output_device='cuda').variance.cpu(), cpu.moments().variance, atol=1e-9)
+
+
+def test_basis_load_diagnostics_and_warning():
+    """Observations per frequency and the effective number of observations are recorded
+    per component; a FiniteBasisWarning (a UserWarning) fires when exact data pin down a
+    large share of the basis, not when noise keeps the load low."""
+    import warnings
+    from gempy_plugins.property_estimation.gaussian_fields.conditioning import FiniteBasisWarning
+
+    simulator = GaussianFieldSimulator(line_embedding(), GaussianCovariance(2, 4), n_frequencies=16, dtype='float64')
+    nodes, data = np.array([0, 2, 4, 6, 8]), np.array([1., 2., 0., -1., 3.])
+    with pytest.warns(FiniteBasisWarning, match='large share of the finite spectral basis') as caught:
+        exact = simulator.condition(nodes, data)
+    assert issubclass(caught[0].category, UserWarning) and 'n_frequencies=16' in str(caught[0].message)
+    (component,) = exact.diagnostics
+    assert component['observations_per_frequency'] == 5 / 16
+    assert component['effective_observations'] == pytest.approx(component['retained_rank'], abs=1e-9)
+    assert component['effective_observations_per_frequency'] == pytest.approx(component['retained_rank'] / 16)
+    assert exact.simulator is simulator
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        noisy = simulator.condition(nodes, data, noise_variance=40.)          # noise ten times the sill
+        silent = simulator.condition(nodes, data, basis_warning_ratio=None)   # the knob switches the warning off
+    assert noisy.diagnostics[0]['effective_observations'] < 1.
+    assert noisy.diagnostics[0]['observations_per_frequency'] == 5 / 16
+    assert silent.diagnostics == exact.diagnostics
+    np.testing.assert_allclose(silent.moments().variance, exact.moments().variance)
+    for bad in (0., -1., np.nan, True, 'x'):
+        with pytest.raises(ValueError, match='basis_warning_ratio'):
+            simulator.condition(nodes, data, basis_warning_ratio=bad)

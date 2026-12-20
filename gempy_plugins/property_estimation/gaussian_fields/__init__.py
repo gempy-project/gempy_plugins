@@ -2,7 +2,8 @@
 from .covariance import GaussianCovariance
 from .results import GaussianRealizations, ConditionalGaussianRealizations, GaussianMoments
 from .spectral import GaussianFieldSimulator
-from .conditioning import ConditionalGaussianField
+from .conditioning import ConditionalGaussianField, FiniteBasisWarning
 
 __all__ = ['GaussianCovariance', 'GaussianRealizations', 'GaussianFieldSimulator',
-           'ConditionalGaussianField', 'ConditionalGaussianRealizations', 'GaussianMoments']
+           'ConditionalGaussianField', 'ConditionalGaussianRealizations', 'GaussianMoments',
+           'FiniteBasisWarning']
