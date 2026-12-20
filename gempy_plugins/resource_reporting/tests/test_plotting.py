@@ -495,4 +495,7 @@ def test_rpeee_long_caption_stays_below_the_axes():
     caption_top = caption.get_window_extent(renderer).y1
     axes_bottom = min(ax.get_tightbbox(renderer).y0 for ax in np.ravel(axes))
     assert caption_top <= axes_bottom
+    title_tops = max(ax.title.get_window_extent(renderer).y1 for ax in np.ravel(axes))
+    # equal-aspect panels need the compressed layout; 1.5 px allows for text bounding-box padding
+    assert fig._suptitle.get_window_extent(renderer).y0 >= title_tops - 1.5
     check_common(fig)
