@@ -147,7 +147,9 @@ def extra_id(slug: str) -> str:
 #: ``'evaluation'``) for every report of a module whose classes are not named yet
 #: (Wave 2 and evaluation). Gate 1 added ``validation.SwathResult``, ``T1-3.7(iv)``
 #: (density basis) on ``tonnage.TonnageGrade``, ``T1-4.5(vi)`` on ``statement`` and the
-#: C5 profile producers ``wording.check_terms`` and ``rounding``.
+#: C5 profile producers ``wording.check_terms`` and ``rounding``. Gate 2 added
+#: ``profile.format_statement`` (``C6.15``, ``C6.16``: notes of the presentation
+#: refusals applied by ``standards.perc_2021.profile.format_statement``).
 REPORT_ITEM_IDS: Mapping[str, Tuple[str, ...]] = {
     'capping.CappingReport': ('T1-4.2(ii)',),
     'compositing.CompositingReport': ('T1-4.2(ii)',),
@@ -166,6 +168,7 @@ REPORT_ITEM_IDS: Mapping[str, Tuple[str, ...]] = {
     'statement': ('T1-4.5(v)', 'T1-4.5(vi)', 'T1-4.5(vii)'),
     'wording.check_terms': ('C6.19',),
     'rounding': ('C6.22',),
+    'profile.format_statement': ('C6.15', 'C6.16'),
     'multivariate': ('T1-4.2(iii)',),
     'evaluation': ('X-evaluation-metrics',),
 }

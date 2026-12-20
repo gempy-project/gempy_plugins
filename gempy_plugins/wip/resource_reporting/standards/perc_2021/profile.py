@@ -22,8 +22,10 @@ What it does:
   the rows carry (CP notes, reference point, qualifier, variable, domain and product
   labels) and returns the flags; it never rewrites text.
 
-Evidence: ``FormattedStatement.to_evidence()`` emits ``C6.19`` (wording check) then
-``C6.22`` (rounding and qualification).
+Evidence: ``FormattedStatement.to_evidence()`` emits ``C6.19`` (wording check),
+``C6.22`` (rounding and qualification), then ``C6.15`` and ``C6.16`` (Gate 2): notes
+that the combined-total and contained-content refusals were applied, with what was
+shown. These notes record the checks; they do not say the statement meets the clauses.
 """
 from __future__ import annotations
 
@@ -73,9 +75,10 @@ class FormattedStatement:
         return '\n'.join(lines)
 
     def to_evidence(self) -> List[EvidenceItem]:
-        """``C6.19`` (wording flags) then ``C6.22`` (rounding and qualification)."""
+        """``C6.19`` (wording flags), ``C6.22`` (rounding), then ``C6.15`` and ``C6.16`` (refusal notes)."""
         wording_id = REPORT_ITEM_IDS['wording.check_terms'][0]
         rounding_id = REPORT_ITEM_IDS['rounding'][0]
+        combined_id, contained_id = REPORT_ITEM_IDS['profile.format_statement']
         n_flags = len(self.term_flags)
         record = self.record
         inferred = (f"; Inferred figures to {record['inferred_sf']} and qualified with '{record['qualifier']}'"
@@ -92,6 +95,17 @@ class FormattedStatement:
                               rounding='decimal ROUND_HALF_UP to significant figures',
                               contained_from='unrounded tonnes and grades', sum_checks=record.get('sum_checks'),
                               sum_note=SUM_NOTE in self.notes, columns=list(self.columns))),
+            EvidenceItem(combined_id, EvidenceKind.NOTE,
+                         "Combined and grand totals were allowed only beside every category they add up.",
+                         dict(refusal='a total spanning categories is refused unless each category is shown '
+                                      'individually',
+                              categories_shown=record.get('categories_shown'), combined=record.get('combined'),
+                              grand_total_shown=record.get('grand_total_shown'))),
+            EvidenceItem(contained_id, EvidenceKind.NOTE,
+                         "Contained content was allowed only with its tonnes and grades.",
+                         dict(refusal='contained content is refused without the matching tonnes and a finite grade',
+                              contained_shown='contained' in (record.get('columns') or ()),
+                              columns=record.get('columns'))),
         ]
 
 
@@ -304,7 +318,7 @@ def format_statement(statement: Union['ResourceStatement', Iterable[StatementRow
 
     record = dict(sf=sf, inferred_sf=inferred_sf, qualifier=qualifier.strip(), has_inferred=has_inferred,
                   categories_shown=[c.value for c in shown], combined=[[c.value for c in g] for g in groups],
-                  sum_checks=sum_checks, n_texts_checked=len(texts),
+                  sum_checks=sum_checks, n_texts_checked=len(texts), grand_total_shown=bool(add_total),
                   whitelist=None if whitelist is None else list(whitelist), columns=list(columns))
     return FormattedStatement(columns=header, rows=table, notes=all_notes, term_flags=flags, record=record)
 

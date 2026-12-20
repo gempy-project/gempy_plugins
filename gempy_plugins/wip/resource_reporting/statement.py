@@ -15,11 +15,19 @@ Contract (C10, DESIGN.md):
   ``factor * sum(t_i g_i)`` from unrounded per-cell values, with the factor and unit
   taken from the grade unit (``'%'`` -> t, ``'g/t'``/``'ppm'`` -> g, ...) or from
   ``contained_units``.
-* UNCLASSIFIED cells and cells outside ``rpeee.mask`` never appear in a row; their
-  tonnes are recorded in ``metadata['excluded_tonnes']`` for the CP.
+* UNCLASSIFIED cells (code 0, which also holds no-data and above-topography cells)
+  and cells outside ``rpeee.mask`` never appear in a row; their tonnes are recorded in
+  ``metadata['excluded_tonnes']`` for the CP.
+* Only mass-additive variables are tabulated. A variable listed with ``additive=False``
+  in ``block_model.metadata['derived_variables']`` or named in
+  ``block_model.metadata['non_additive_variables']`` (both written by
+  ``multivariate.PropertyFieldSet.to_block_model``) is refused: a tonnage-weighted mean
+  of per-cell ratios is never reported. Evaluate such quantities per row with
+  ``multivariate.aggregate_derived`` (recomputed from aggregated components).
 * Rows split by category always (a statement row never combines categories), and
   optionally by domain and mining source (``by``). When ``rpeee.product_id`` is set,
-  rows are also split by product.
+  rows are also split by product, named from ``rpeee.record['products']`` (indexed by
+  product id) unless ``product_names`` overrides them.
 * Every row's category totals equal an independent ``cell_tonnes`` sum over the same
   cells; ``build_statement`` checks this and records it in ``metadata['tonnes_check']``.
 
@@ -410,7 +418,8 @@ def build_statement(block_model: 'BlockModel', classification: ClassificationRes
             ``rpeee.product_id`` set, rows are split by product and a reported cell
             with product ``-1`` raises ``ValueError``.
         variables: Grade field name -> unit (``'%'``, ``'g/t'`` ...). A unit recorded in
-            ``block_model.metadata['units']`` must agree.
+            ``block_model.metadata['units']`` must agree. Non-additive variables (see
+            the module docstring) raise ``ValueError``.
         reference_point: Where tonnes are reported (e.g. ``'in situ'``), required.
         density_basis: ``'dry'`` or ``'wet'``, required. Without ``density`` it must
             equal ``block_model.density_basis`` when that is set.
@@ -423,7 +432,10 @@ def build_statement(block_model: 'BlockModel', classification: ClassificationRes
         source_masks: ``MiningSource`` -> bool ``(n_cells,)``. Masks must be disjoint
             and cover every reported cell (``ValueError`` otherwise); ``MiningSource.ALL``
             is reserved for an unsplit statement. ``None`` reports source ``'all'``.
-        product_names: Product id -> name; ids without a name are labelled ``'product <id>'``.
+        product_names: Product id -> name. ``None`` takes the names from
+            ``rpeee.record['products']`` (list indexed by product id) when present;
+            given names override those. Ids without a name are labelled
+            ``'product <id>'``.
         contained_units: Variable -> ``(contained unit, factor)`` with
             ``contained = factor * sum(tonnes * grade)``; needed for grade units missing
             from ``CONTAINED_UNITS``.
@@ -452,6 +464,8 @@ def build_statement(block_model: 'BlockModel', classification: ClassificationRes
                          f"must both have shape ({n_cells},)")
 
     units_out, factors = _variable_units(block_model, variables, contained_units)
+    _refuse_non_additive(block_model, variables)
+    product_names = _product_names(rpeee, product_names)
     groups = _domain_groups(block_model, domains, split='domain' in by)
     sources = _source_masks(source_masks, n_cells, split='source' in by)
 
@@ -515,10 +529,18 @@ def build_statement(block_model: 'BlockModel', classification: ClassificationRes
             raise RuntimeError(f"{cat.label} rows sum to {from_rows} t but the cells hold {independent} t")
         tonnes_check[cat.value] = dict(rows=from_rows, cells=independent)
 
+    unclassified_in, outside_rpeee = rpeee.mask & ~classified, classified & ~rpeee.mask
+    outside_domains = tonnes_all - tonnes_union
     excluded = dict(
-        unclassified_in_rpeee=float(np.sum(tonnes_all[rpeee.mask & ~classified])),
-        classified_outside_rpeee=float(np.sum(tonnes_all[classified & ~rpeee.mask])),
-        outside_domains=float(np.sum((tonnes_all - tonnes_union)[reported])),
+        unclassified_in_rpeee=float(np.sum(tonnes_all[unclassified_in])),
+        classified_outside_rpeee=float(np.sum(tonnes_all[outside_rpeee])),
+        outside_domains=float(np.sum(outside_domains[reported])),
+        # excluded cells with material but no density make the sum above NaN (unknown, never hidden);
+        # their count says why
+        cells_without_density=dict(
+            unclassified_in_rpeee=int(np.sum(np.isnan(tonnes_all[unclassified_in]))),
+            classified_outside_rpeee=int(np.sum(np.isnan(tonnes_all[outside_rpeee]))),
+            outside_domains=int(np.sum(np.isnan(outside_domains[reported])))),
     )
     metadata = dict(
         by=list(by), reference_point=reference_point.strip(), density_basis=basis, variables=list(variables),
@@ -533,6 +555,27 @@ def build_statement(block_model: 'BlockModel', classification: ClassificationRes
         density_origin='argument' if density is not None else 'block_model', unrounded=True,
     )
     return ResourceStatement(rows=rows, metadata=metadata)
+
+
+def _refuse_non_additive(block_model, variables):
+    derived = block_model.metadata.get('derived_variables') or {}
+    listed = set(block_model.metadata.get('non_additive_variables') or ())
+    for name in variables:
+        definition = derived.get(name)
+        if name in listed or (isinstance(definition, Mapping) and definition.get('additive') is False):
+            raise ValueError(
+                f"variable {name!r} is not mass-additive (block_model.metadata marks it non-additive); a "
+                f"tonnage-weighted mean of its cell values would misstate it. Tabulate its additive components "
+                f"and evaluate it per row with multivariate.aggregate_derived")
+
+
+def _product_names(rpeee, product_names):
+    recorded = rpeee.record.get('products') if isinstance(rpeee.record, Mapping) else None
+    if rpeee.product_id is None or not recorded:
+        return product_names
+    names = {pid: name for pid, name in enumerate(recorded) if name is not None}
+    names.update(dict(product_names or {}))
+    return names
 
 
 def _variable_units(block_model, variables, contained_units):

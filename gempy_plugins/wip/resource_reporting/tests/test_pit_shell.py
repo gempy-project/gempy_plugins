@@ -350,7 +350,7 @@ def test_all_negative_values_give_an_empty_shell():
     result = compute_pit_shell(model, block_value(model, 'cu', poor, density=None, grade_factor=.01), slopes=45.)
     assert not result.mask.any() and not result.steps['shell'].any()
     assert result.record['solver']['trivial'] is True
-    assert result.record['tonnes']['strip_ratio'] is None and result.record['tonnes']['ore_tonnes'] == 0
+    assert result.record['tonnes']['strip_ratio'] is None and result.record['tonnes']['plant_feed_tonnes'] == 0
     result = compute_pit_shell(_block_model((3, 3, 2), (1., 1., 1.)), -np.ones(18), slopes=45.)
     assert not result.mask.any()
 
@@ -383,11 +383,11 @@ def test_record_strip_ratio_and_evidence():
     np.testing.assert_array_equal(result.steps['shell'], result.mask)
     record = result.record
     tonnes = record['tonnes']
-    ore = value.tonnes[result.mask & value.process].sum()
+    feed = value.tonnes[result.mask & value.process].sum()
     waste = value.tonnes[result.mask & ~value.process].sum()
-    assert ore > 0 and waste > 0
-    assert tonnes['ore_tonnes'] == pytest.approx(ore) and tonnes['waste_tonnes'] == pytest.approx(waste)
-    assert tonnes['strip_ratio'] == pytest.approx(waste / ore)
+    assert feed > 0 and waste > 0
+    assert tonnes['plant_feed_tonnes'] == pytest.approx(feed) and tonnes['waste_tonnes'] == pytest.approx(waste)
+    assert tonnes['strip_ratio'] == pytest.approx(waste / feed)
     assert record['step'] == 'constraining shell'
     assert record['economic_parameters']['price'] == 6000. and record['economic_parameters']['basis']
     assert record['precedence']['n_offsets'] == len(record['precedence']['offsets'])
@@ -397,6 +397,9 @@ def test_record_strip_ratio_and_evidence():
     assert record['shell_value'] == pytest.approx(value.values[result.mask].sum())
     text = json.dumps(record)
     assert 'pit ' + 'design' not in text.lower()
+    assert 'ore_' not in text and 'elapsed' not in text           # plant-feed keys; no wall-clock timing
+    again = compute_pit_shell(model, value, slopes=params.slope_deg)
+    assert json.dumps(again.record, sort_keys=True) == json.dumps(record, sort_keys=True)   # deterministic record
     evidence = result.to_evidence()
     assert [e.item_id for e in evidence] == list(REPORT_ITEM_IDS['contracts.RPEEEResult'])
     json.dumps([e.to_dict() for e in evidence])
@@ -429,7 +432,7 @@ def test_shell_on_a_geological_model(dipping_model):
     result = compute_pit_shell(model, block_value(model, 'cu', params, density=None, grade_factor=.01),
                                slopes=params.slope_deg)
     assert result.mask.any()
-    assert result.record['tonnes']['ore_tonnes'] > 0
+    assert result.record['tonnes']['plant_feed_tonnes'] > 0
 
 
 @pytest.mark.parametrize('resolution,cell_size,slopes', [((3, 3, 3), (10., 10., 10.), 45.),

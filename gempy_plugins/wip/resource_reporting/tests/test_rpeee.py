@@ -441,12 +441,13 @@ def test_rpeee_thresholds_are_required():
     assert _no_default(from_mask, 'step', 'basis')
 
 
-def test_rpeee_imports_without_optional_dependencies_and_never_imports_pit_shell():
+def test_rpeee_imports_without_optional_dependencies():
+    # Gate 2: pit_shell is re-exported from rpeee/__init__ (the Wave 2 C3/C4 isolation rule has ended)
     code = ("import sys\n"
-            "import gempy_plugins.wip.resource_reporting.rpeee\n"
+            "import gempy_plugins.wip.resource_reporting.rpeee as rpeee\n"
+            "assert rpeee.compute_pit_shell.__module__.endswith('rpeee.pit_shell')\n"
             "print(sorted(m for m in ('pandas', 'pyvista', 'matplotlib', 'gstools', 'approvaltests', "
-            "'gempy_probability', 'mmgpy', 'gempy_plugins.wip.resource_reporting.rpeee.pit_shell') "
-            "if m in sys.modules))\n")
+            "'gempy_probability', 'mmgpy') if m in sys.modules))\n")
     result = subprocess.run([sys.executable, '-c', code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stderr[-3000:]
     assert result.stdout.strip().splitlines()[-1] == '[]'

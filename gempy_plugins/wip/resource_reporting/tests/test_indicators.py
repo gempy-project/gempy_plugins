@@ -245,12 +245,27 @@ def test_engine_precedence_over_estimate(engines):
     simple, _ = engines
     bm = split_plane_model(density=None)
     estimate = {K.KRIGING_VARIANCE: np.full(30, 123.), K.N_HOLES: np.full(30, 2.)}
-    ind = compute_indicators(bm, None, engine=simple, estimate=estimate)
+    with pytest.warns(UserWarning, match='precedence is per key'):
+        ind = compute_indicators(bm, None, engine=simple, estimate=estimate)
     nodes = np.asarray(simple.embedding.node_indices)
     assert not np.any(ind[K.KRIGING_VARIANCE][nodes] == 123.)
+    populated_off_engine = int(np.count_nonzero(bm.domain_volume_fraction() > 0)) - nodes.size
     record = ind.metadata['provenance'][K.KRIGING_VARIANCE]
     assert record['source'] == 'engine.diagnostics_for' and record['also_supplied_by'] == ['estimate']
+    # populated cells outside the engine's nodes keep NaN; they are counted, not filled per cell
+    assert record['finite_cells_dropped'] == {'estimate': populated_off_engine} and populated_off_engine > 0
     np.testing.assert_allclose(ind[K.N_HOLES], 2.)      # the engine has no hole ids; the estimate fills it
+
+
+def test_precedence_counts_and_warns_on_finite_cells_left_nan():
+    from gempy_plugins.wip.resource_reporting.indicators import _Builder
+
+    builder = _Builder(4, np.array([True, True, True, False]))
+    assert builder.offer('kriging_variance', [1., np.nan, np.nan, 5.], 'engine')
+    with pytest.warns(UserWarning, match='2 populated cells'):
+        assert not builder.offer('kriging_variance', [9., 9., 9., 9.], 'estimate')
+    assert builder.provenance['kriging_variance']['finite_cells_dropped'] == {'estimate': 2}
+    np.testing.assert_array_equal(builder.arrays['kriging_variance'], [1., np.nan, np.nan, np.nan])
 
 
 def test_engine_grid_mismatch_raises(engines):

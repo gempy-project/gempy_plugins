@@ -34,14 +34,27 @@ STUB_MODULES = [
     'gempy_plugins.wip.resource_reporting.extrapolation',
     'gempy_plugins.wip.resource_reporting.spacing',
     'gempy_plugins.wip.resource_reporting.geological_uncertainty',
+    'gempy_plugins.wip.resource_reporting.classification',
+    'gempy_plugins.wip.resource_reporting.indicators',
+    'gempy_plugins.wip.resource_reporting.panels',
+    'gempy_plugins.wip.resource_reporting.statement',
+    'gempy_plugins.wip.resource_reporting.plotting',
+    'gempy_plugins.wip.resource_reporting.rpeee',
+    'gempy_plugins.wip.resource_reporting.rpeee.cutoff',
+    'gempy_plugins.wip.resource_reporting.rpeee.quality_spec',
+    'gempy_plugins.wip.resource_reporting.rpeee.shapes',
+    'gempy_plugins.wip.resource_reporting.rpeee.pit_shell',
     'gempy_plugins.wip.resource_reporting.standards',
     'gempy_plugins.wip.resource_reporting.standards.perc_2021',
     'gempy_plugins.wip.resource_reporting.standards.perc_2021.table1_items',
     'gempy_plugins.wip.resource_reporting.standards.perc_2021.rounding',
     'gempy_plugins.wip.resource_reporting.standards.perc_2021.wording',
+    'gempy_plugins.wip.resource_reporting.standards.perc_2021.profile',
     'gempy_plugins.wip.resource_reporting.evaluation',
     'gempy_plugins.wip.resource_reporting.evaluation.synthetic_truth',
     'gempy_plugins.wip.resource_reporting.evaluation.drilling',
+    'gempy_plugins.wip.resource_reporting.evaluation.metrics',
+    'gempy_plugins.property_estimation.multivariate',
 ]
 
 
@@ -245,6 +258,12 @@ THRESHOLD_MODULES = [  # modules whose parameters are thresholds/criteria: no nu
     'gempy_plugins.wip.resource_reporting.contracts',
     'gempy_plugins.wip.resource_reporting.extrapolation',
     'gempy_plugins.wip.resource_reporting.spacing',
+    'gempy_plugins.wip.resource_reporting.classification',
+    'gempy_plugins.wip.resource_reporting.rpeee',
+    'gempy_plugins.wip.resource_reporting.rpeee.cutoff',
+    'gempy_plugins.wip.resource_reporting.rpeee.quality_spec',
+    'gempy_plugins.wip.resource_reporting.rpeee.shapes',
+    'gempy_plugins.wip.resource_reporting.rpeee.pit_shell',
 ]
 
 
