@@ -174,12 +174,18 @@ class GaussianFieldSimulator:
         """Gaussian continuous properties with constant mean and covariance variance."""
         return self.simulate(**kwargs)
 
-    def condition(self, observations, values, *, mean=0., noise_variance=0., rank_tolerance=1e-12):
+    def condition(self, observations, values, *, mean=0., noise_variance=0., rank_tolerance=1e-12,
+                  unknown_mean_variance=None):
         """Prepare continuous conditioning at active-node indices or GeologicalPoints.
 
         Zero noise variance denotes exact observations. Positive variances describe
         independent Gaussian measurement errors in squared property units.
+        ``unknown_mean_variance=None`` keeps simple kriging (known ``mean``). A value
+        adds one constant feature per geological component with that prior variance
+        (squared property units), approximating ordinary kriging; see
+        ``ConditionalGaussianField`` for the weight-sum tolerance.
         """
         from .conditioning import ConditionalGaussianField
         return ConditionalGaussianField(self, observations, values, mean=mean,
-                                        noise_variance=noise_variance, rank_tolerance=rank_tolerance)
+                                        noise_variance=noise_variance, rank_tolerance=rank_tolerance,
+                                        unknown_mean_variance=unknown_mean_variance)
