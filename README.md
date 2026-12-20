@@ -18,6 +18,24 @@ your `gempy` checkout:
 pip install -e .
 ```
 
+`import gempy_plugins` imports `gempy`, so gempy must already be installed (the package
+declares no `install_requires`). Each plugin pulls in its own optional dependencies
+through a setuptools extra:
+
+| Extra | Installs | For |
+|---|---|---|
+| `geological-simulation`, `geological-simulation-viz` | gempy, scipy, torch / matplotlib, pyvista | `property_estimation` geological-coordinate simulation |
+| `property-estimation`, `property-estimation-viz` | gempy, gstools, scipy / gempy_viewer, matplotlib, pyvista | `property_estimation` kriging and resource-estimation helpers |
+| `topology` | gempy, matplotlib | `topology_analysis` |
+| `volume-mesh` | gempy, mmgpy | `volume_mesh` |
+| `resource-reporting`, `resource-reporting-viz` | gempy, gstools, scipy, torch, pandas / gempy_viewer, matplotlib, pyvista | `wip.resource_reporting` |
+| `resource-reporting-ensembles` | gempy_probability | geological ensembles in `wip.resource_reporting` |
+| `dev` | pytest, approvaltests, pytest-approvaltests | test tooling only; combine it with the extras of the plugins under test |
+
+```bash
+pip install -e ".[property-estimation,geological-simulation,dev]"
+```
+
 ## Structure
 
 - **Active plugin directories** (e.g. `kriging/`, `topology_analysis/`) -- actively
@@ -27,3 +45,7 @@ pip install -e .
   reference.
 - **`wip/`** -- features still being built out. Expect incomplete functionality and
   breaking changes.
+  Current wip work: `wip/resource_reporting/`, evidence and documentation helpers for
+  preparing mineral-resource disclosures (PERC Reporting Standard 2021 oriented). It is
+  not a compliance tool: classification and every threshold remain the Competent
+  Person's decision. See `gempy_plugins/wip/resource_reporting/README.rst`.

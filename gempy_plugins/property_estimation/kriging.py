@@ -52,10 +52,19 @@ class PropertyField:
     wasn't in `domain_configs` (or had no conditioning data). `variance` is left `nan`
     everywhere for simulation results, since a single stochastic realization has no
     associated estimation variance.
+
+    `diagnostics` (optional) maps the diagnostics key names frozen in contract C6
+    (`gempy_plugins.wip.resource_reporting.contracts.DiagnosticsKeys`) to arrays shaped
+    like `values` (per-cell keys) or to scalars/strings (metadata keys). `name` is an
+    optional variable name, e.g. "cu_pct". Both are appended with defaults so the
+    existing positional construction `PropertyField(values, variance, domain_keys)`
+    keeps working.
     """
     values: np.ndarray
     variance: np.ndarray
     domain_keys: List[DomainKey]
+    diagnostics: Optional[dict] = None
+    name: Optional[str] = None
 
     def for_domain(
             self,

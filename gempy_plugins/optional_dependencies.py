@@ -118,3 +118,28 @@ def require_shapely():
     except ImportError:
         raise ImportError("The shapely package is required to use this function.")
     return shapely
+
+
+def require_matplotlib():
+    try:
+        import matplotlib
+    except ImportError:
+        raise ImportError("The matplotlib package is required to use this function.")
+    return matplotlib
+
+
+def require_gempy_probability():
+    """Import gempy_probability, the optional producer of geological ensembles.
+
+    gempy_probability pulls in pyro/arviz; a broken install of those can fail with
+    errors other than ImportError, so surface any import failure clearly.
+    """
+    try:
+        import gempy_probability
+    except ImportError as error:
+        raise ImportError("The gempy_probability package is required to use this function: "
+                          "pip install gempy_plugins[resource-reporting-ensembles]") from error
+    except Exception as error:  # e.g. arviz/matplotlib version mismatch at import time
+        raise ImportError(f"gempy_probability is installed but failed to import ({type(error).__name__}: "
+                          f"{error}); check its pyro/arviz/matplotlib versions.") from error
+    return gempy_probability
