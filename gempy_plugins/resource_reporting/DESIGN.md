@@ -889,7 +889,7 @@ the samples the neighbourhood selects.
 ### Examples, tests and audits
 
 - The worked examples moved to the GemPy docs as a tutorial series
-  (`gempy/examples/tutorials/d_resource_estimation`, Wave 4 G3); the docs build runs
+  (`gempy/examples/tutorials/g_resource_estimation`, Wave 4 G3); the docs build runs
   them. Only `examples/tutorial_project.py`, the shared copper project the pages
   start from, stays here, covered by `tests/test_tutorial_project.py` (its full-project
   regression replaces the old example smoke tests). F1 and F2 below name the original

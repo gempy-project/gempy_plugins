@@ -33,6 +33,7 @@ from .rpeee import (
     mask_from_mesh, mask_from_polygons, mask_from_surface, min_contiguous_volume,
 )
 from .statement import ResourceStatement, StatementDiff, StatementTotal, build_statement
+from .report import ReportPaths, build_report
 from .plotting import (
     CATEGORY_COLORS, figure_evidence, plot_categories_section, plot_extrapolation, plot_grade_tonnage,
     plot_panel_intervals, plot_rpeee, plot_swath,
@@ -52,4 +53,5 @@ __all__ = ['Category', 'ClassificationResult', 'DiagnosticsKeys', 'EvidenceItem'
            'depletion_mask', 'min_contiguous_volume',
            'ResourceStatement', 'StatementDiff', 'StatementTotal', 'build_statement',
            'CATEGORY_COLORS', 'figure_evidence', 'plot_categories_section', 'plot_extrapolation', 'plot_grade_tonnage',
-           'plot_panel_intervals', 'plot_rpeee', 'plot_swath']
+           'plot_panel_intervals', 'plot_rpeee', 'plot_swath',
+           'ReportPaths', 'build_report']

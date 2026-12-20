@@ -198,6 +198,88 @@ class DrillholeSamples:
         return cls(hole_id=hole_id, from_=from_, to=to, xyz_mid=xyz_mid, length=to - from_, variables=variables,
                    logged_domain=logged_domain, metadata=metadata)
 
+    @classmethod
+    def from_borehole_set(cls, borehole_set: Any, *, domain_column: Optional[str] = None,
+                          variables: Optional[list] = None) -> 'DrillholeSamples':
+        """Build samples from a subsurface ``BoreholeSet`` whose survey carries interval attributes.
+
+        subsurface desurveys the holes (minimum curvature, through ``wellpathpy``) and keeps
+        one trajectory vertex at the top of every attribute interval, with the interval's
+        ``top``, ``base`` and values on it. Each interval becomes one row here; its midpoint
+        is interpolated along the trajectory between vertices, which is exact for a
+        straight hole and accurate to the vertex spacing for a curved one. The trajectory
+        (along-hole depth and position per vertex) is kept in ``metadata['trajectory']``
+        so that ``positions_along_hole`` and compositing use the same path.
+
+        Args:
+            borehole_set: ``subsurface.core.geological_formats.boreholes.BoreholeSet``, e.g.
+                from :func:`borehole_set_from_tables`.
+            domain_column: optional attribute holding the logged domain per interval.
+            variables: attributes to keep as variables; default every numeric attribute
+                other than the interval and bookkeeping columns.
+        """
+        data = borehole_set.combined_trajectory.data
+        attrs = data.points_attributes
+        vertex = np.asarray(data.vertex, dtype=float)
+        for name in ('well_id', 'measured_depths', 'is_attr_point', 'top', 'base'):
+            if name not in attrs.columns:
+                raise ValueError(f"BoreholeSet has no {name!r} attribute; build its survey with "
+                                 f"interval attributes (Survey.update_survey_with_attr).")
+        names = {v: k for k, v in borehole_set.survey.well_id_mapper.items()}
+        bookkeeping = {'well_id', 'measured_depths', 'is_attr_point', 'segment_node_type', 'top', 'base', domain_column}
+        if variables is None:  # subsurface may hand numeric attributes over as object columns
+            variables = []
+            for c in attrs.columns:
+                if c in bookkeeping:
+                    continue
+                try:
+                    np.asarray(attrs[c], dtype=float)
+                except (TypeError, ValueError):
+                    continue
+                variables.append(c)
+
+        well = np.asarray(attrs['well_id'])
+        md_all = np.asarray(attrs['measured_depths'], dtype=float)
+        is_attr = np.asarray(attrs['is_attr_point'], dtype=bool)
+        top_all = np.asarray(attrs['top'], dtype=float)
+        base_all = np.asarray(attrs['base'], dtype=float)
+
+        rows = {'hole': [], 'from': [], 'to': [], 'xyz': [], 'domain': [], **{v: [] for v in variables}}
+        trajectory = {}
+        for wid in dict.fromkeys(well.tolist()):
+            hole = names.get(wid, wid)
+            on = np.flatnonzero(well == wid)
+            order = on[np.argsort(md_all[on], kind='stable')]
+            md_path, xyz_path = md_all[order], vertex[order]
+            md_path, unique = np.unique(md_path, return_index=True)
+            xyz_path = xyz_path[unique]
+            trajectory[str(hole)] = {'md': md_path.tolist(), 'xyz': xyz_path.tolist()}
+            seen = set()
+            for i in order[is_attr[order]]:
+                key = (top_all[i], base_all[i])
+                if not np.all(np.isfinite(key)) or not key[1] > key[0] or key in seen:
+                    continue
+                seen.add(key)
+                mid = .5 * (key[0] + key[1])
+                rows['hole'].append(hole)
+                rows['from'].append(key[0])
+                rows['to'].append(key[1])
+                rows['xyz'].append([np.interp(mid, md_path, xyz_path[:, a]) for a in range(3)])
+                rows['domain'].append(None if domain_column is None else attrs[domain_column].iloc[i])
+                for v in variables:
+                    rows[v].append(float(attrs[v].iloc[i]))
+
+        from_, to = np.asarray(rows['from']), np.asarray(rows['to'])
+        metadata = dict(source='from_borehole_set',
+                        desurvey={'method': 'minimum_curvature (subsurface, wellpathpy)',
+                                  'midpoints': 'linear along the subsurface trajectory vertices'},
+                        trajectory=trajectory, ignored_columns=[])
+        return cls(hole_id=np.asarray(rows['hole'], dtype=object), from_=from_, to=to,
+                   xyz_mid=np.asarray(rows['xyz'], dtype=float).reshape(-1, 3), length=to - from_,
+                   variables={v: np.asarray(rows[v], dtype=float) for v in variables},
+                   logged_domain=None if domain_column is None else np.asarray(rows['domain']),
+                   metadata=metadata)
+
     def to_conditioning_data(self, variable: str) -> 'ConditioningData':
         """Midpoints and values of ``variable`` as ``ConditioningData`` (C1 fields filled).
 
@@ -298,7 +380,8 @@ def positions_along_hole(samples: DrillholeSamples, hole, md: np.ndarray) -> np.
     """Model coordinates ``(k, 3)`` at along-hole depths ``md`` of ``hole``.
 
     Uses the collar and survey kept in ``samples.metadata`` (``from_tables``) when
-    present, so the desurvey method matches. Otherwise it interpolates linearly between
+    present, so the desurvey method matches, or the subsurface trajectory
+    (``from_borehole_set``), interpolated linearly between its vertices. Otherwise it interpolates linearly between
     the interval midpoints of the hole and extrapolates the end segments; a hole with a
     single interval then has no direction and raises ``ValueError`` unless every ``md``
     is that interval's midpoint.
@@ -307,6 +390,20 @@ def positions_along_hole(samples: DrillholeSamples, hole, md: np.ndarray) -> np.
     collar_meta = samples.metadata.get('collar') if isinstance(samples.metadata, Mapping) else None
     if collar_meta is not None and hole in collar_meta:
         return _desurvey_from_meta(collar_meta, samples.metadata.get('survey'), hole, md)
+    trajectory = samples.metadata.get('trajectory') if isinstance(samples.metadata, Mapping) else None
+    if trajectory is not None and str(hole) in trajectory:
+        path_md = np.asarray(trajectory[str(hole)]['md'], dtype=float)
+        path_xyz = np.asarray(trajectory[str(hole)]['xyz'], dtype=float)
+        if len(path_md) > 1:
+            out = np.empty((len(md), 3))
+            for axis in range(3):
+                out[:, axis] = np.interp(md, path_md, path_xyz[:, axis])
+                slope_low = (path_xyz[1, axis] - path_xyz[0, axis]) / (path_md[1] - path_md[0])
+                slope_high = (path_xyz[-1, axis] - path_xyz[-2, axis]) / (path_md[-1] - path_md[-2])
+                low, high = md < path_md[0], md > path_md[-1]
+                out[low, axis] = path_xyz[0, axis] + (md[low] - path_md[0]) * slope_low
+                out[high, axis] = path_xyz[-1, axis] + (md[high] - path_md[-1]) * slope_high
+            return out
 
     rows = np.flatnonzero(samples.hole_id == hole)
     mid = .5 * (samples.from_[rows] + samples.to[rows])
@@ -338,3 +435,58 @@ def _column(table: Mapping[str, Any], name: str, label: str, fuzzy: bool = False
     if name not in keys:
         raise KeyError(f"{label} table has no column {name!r}; columns: {[str(k) for k in keys]}.")
     return np.asarray(table[name])
+
+
+def borehole_set_from_tables(collar: Mapping[str, Any], survey: Mapping[str, Any], assay: Mapping[str, Any], *,
+                             hole_column: str = 'hole_id', from_column: str = 'from', to_column: str = 'to',
+                             number_nodes: int = 30) -> Any:
+    """A subsurface ``BoreholeSet`` from collar, survey and assay tables in this module's conventions.
+
+    The tables are those of :meth:`DrillholeSamples.from_tables`: azimuth clockwise from
+    +y, dip from horizontal and negative downward. subsurface measures inclination from
+    the vertical pointing up, so a hole dipping -70 has inclination ``90 - dip = 160``;
+    this helper does that conversion and renames the columns (``id``, ``md``, ``azi``,
+    ``inc``, ``top``, ``base``) so pages do not have to.
+
+    Args:
+        collar, survey, assay: DataFrames or mappings of column -> array.
+        number_nodes: trajectory vertices per hole that subsurface adds between the
+            interval depths (its default is 30).
+    """
+    from gempy_plugins.optional_dependencies import require_pandas, require_subsurface
+    pd = require_pandas()
+    require_subsurface()
+    from subsurface.core.geological_formats.boreholes.boreholes import BoreholeSet, MergeOptions
+    from subsurface.core.geological_formats.boreholes.collars import Collars
+    from subsurface.core.geological_formats.boreholes.survey import Survey
+
+    collar_df = pd.DataFrame({'id': _column(collar, hole_column, 'collar'),
+                              **{a: _column(collar, a, 'collar', fuzzy=True).astype(float) for a in 'xyz'}}).set_index('id')
+    survey_df = pd.DataFrame({'id': _column(survey, hole_column, 'survey'),
+                              'md': _column(survey, 'depth', 'survey', fuzzy=True).astype(float),
+                              'azi': _column(survey, 'azimuth', 'survey', fuzzy=True).astype(float),
+                              'inc': 90. - _column(survey, 'dip', 'survey', fuzzy=True).astype(float)}).set_index('id')
+    assay_df = pd.DataFrame({str(k): np.asarray(assay[k]) for k in assay.keys()})
+    assay_df = assay_df.rename(columns={hole_column: 'id', from_column: 'top', to_column: 'base'}).set_index('id')
+
+    # subsurface needs two stations per hole: a hole surveyed only at the collar keeps its
+    # direction down to its deepest interval (as in from_tables), so add that station.
+    missing = sorted(set(assay_df.index) - set(survey_df.index))
+    if missing:
+        raise ValueError(f"Holes without survey rows: {[str(h) for h in missing]}.")
+    extra = []
+    for hole, rows in survey_df.groupby(level=0):
+        if len(rows) < 2:
+            bottom = float(assay_df.loc[[hole], 'base'].max()) if hole in assay_df.index else np.nan
+            if not np.isfinite(bottom) or bottom <= float(rows['md'].max()):
+                raise ValueError(f"Hole {hole!r} has one survey station and no interval below it; "
+                                 "subsurface needs two stations per hole.")
+            last = rows.iloc[[-1]].copy()
+            last['md'] = bottom
+            extra.append(last)
+    if extra:
+        survey_df = pd.concat([survey_df, *extra]).sort_values('md', kind='stable')
+        survey_df = survey_df.loc[list(dict.fromkeys(survey_df.index))]
+    survey_obj = Survey.from_df(survey_df, attr_df=assay_df, number_nodes=number_nodes)
+    survey_obj.update_survey_with_attr(assay_df)
+    return BoreholeSet(collars=Collars.from_df(collar_df), survey=survey_obj, merge_option=MergeOptions.INTERSECT)

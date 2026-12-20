@@ -143,3 +143,12 @@ def require_gempy_probability():
         raise ImportError(f"gempy_probability is installed but failed to import ({type(error).__name__}: "
                           f"{error}); check its pyro/arviz/matplotlib versions.") from error
     return gempy_probability
+
+
+def require_subsurface():
+    """Import subsurface (``subsurface-terra``), used for drillholes and data exchange."""
+    try:
+        import subsurface
+    except ImportError:
+        raise ImportError("The subsurface package (pip install subsurface-terra) is required to use this function.")
+    return subsurface
