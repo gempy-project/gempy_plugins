@@ -1,0 +1,252 @@
+{
+  "name": "full",
+  "description": "Full configuration: four regular drilling designs at 2a, a, a/2 and a/4 (a = variogram range) and one clustered design, every design drilled on the same truth seeds (paired). Every number below is an evaluation design choice for this synthetic study, not a recommended value; the classification thresholds are labelled inside each criteria set.",
+  "truth": {
+    "geometry": "dipping",
+    "resolution": [
+      20,
+      8,
+      20
+    ],
+    "range_m": 20.0,
+    "log_mean": 0.0,
+    "log_std": 0.6,
+    "density_mean": 2.7,
+    "density_std": 0.08,
+    "density_correlation": 0.5,
+    "mineralised_unit": "lower",
+    "grade_unit": "%",
+    "density_basis": "dry",
+    "n_frequencies": 512,
+    "geology_variation": {
+      "fold_amplitude": [
+        -6.0,
+        6.0
+      ],
+      "layer_thickness": [
+        24.0,
+        36.0
+      ]
+    }
+  },
+  "truth_seeds": [
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007,
+    1008,
+    1009,
+    1010,
+    1011,
+    1012,
+    1013,
+    1014,
+    1015,
+    1016,
+    1017,
+    1018,
+    1019,
+    1020,
+    1021,
+    1022,
+    1023,
+    1024,
+    1025,
+    1026,
+    1027,
+    1028,
+    1029,
+    1030
+  ],
+  "designs": [
+    {
+      "name": "2a",
+      "pattern": "regular",
+      "spacing_factor": 2.0
+    },
+    {
+      "name": "a",
+      "pattern": "regular",
+      "spacing_factor": 1.0
+    },
+    {
+      "name": "a/2",
+      "pattern": "regular",
+      "spacing_factor": 0.5
+    },
+    {
+      "name": "a/4",
+      "pattern": "regular",
+      "spacing_factor": 0.25
+    },
+    {
+      "name": "clustered",
+      "pattern": "clustered"
+    }
+  ],
+  "drilling": {
+    "sample_length": 5.0,
+    "azimuth": 0.0,
+    "dip": -90.0,
+    "jitter_fraction": 0.1,
+    "assay_noise_cv": 0.1
+  },
+  "clustered": {
+    "n_holes": 24,
+    "n_clusters": 4,
+    "cluster_radius_m": 8.0
+  },
+  "geology": {
+    "orientation_neighbours": 6,
+    "orientation_sigma_deg": 10.0,
+    "n_realizations": 50
+  },
+  "estimator": {
+    "n_frequencies": 1024,
+    "n_frequencies_dense": 4096,
+    "basis_seed_offset": 7919,
+    "n_realizations": 200,
+    "upper_tail_factor": 2.0,
+    "lower_tail": 0.0,
+    "declustering_cell_m": 20.0,
+    "unknown_mean_variance_factor": 100.0,
+    "variogram_fit": {
+      "lag_m": 5.0,
+      "max_lag_m": 40.0,
+      "min_pairs": 30,
+      "range_grid_m": [
+        5.0,
+        80.0,
+        151
+      ],
+      "nugget_grid": [
+        0.0,
+        0.5,
+        51
+      ]
+    }
+  },
+  "panels": {
+    "reblock": [
+      2,
+      2,
+      2
+    ],
+    "reblock_large": [
+      4,
+      4,
+      4
+    ]
+  },
+  "levels": [
+    0.5,
+    0.8,
+    0.9
+  ],
+  "coverage_confidence": 0.95,
+  "indicators": {
+    "nth_hole": 2,
+    "spacing_n_holes": 4,
+    "spacing_plane": "xy"
+  },
+  "criteria_sets": [
+    {
+      "name": "distance",
+      "label": "CP-defined for this synthetic example",
+      "convention_label": null,
+      "rationale": "CP-defined for this synthetic example: distance to the second-nearest hole within half the variogram range (10 m) for Measured, within the range (20 m) for Indicated, and a sample within twice the range (40 m) for Inferred. Chosen only to exercise the evaluation; not a recommendation.",
+      "rules": {
+        "measured": [
+          [
+            "dist_nth_hole",
+            "<=",
+            10.0
+          ]
+        ],
+        "indicated": [
+          [
+            "dist_nth_hole",
+            "<=",
+            20.0
+          ]
+        ],
+        "inferred": [
+          [
+            "dist_nearest",
+            "<=",
+            40.0
+          ]
+        ]
+      },
+      "fallback": "unclassified"
+    },
+    {
+      "name": "panel_precision",
+      "label": "an industry convention, used for illustration only",
+      "convention_label": "relative half-width of 15% at 90% confidence on a small and a large panel (an industry convention, used for illustration only)",
+      "rationale": "An industry convention, used for illustration only: Measured where the 90% interval of the small panel (2x2x2 cells) is within +-15% of its mean, Indicated where the 90% interval of the large panel (4x4x4 cells) is within +-15%, Inferred elsewhere in the estimated domain (fallback). The panel sizes stand in for production periods of this synthetic deposit only.",
+      "rules": {
+        "measured": [
+          [
+            "x_panel_rel_halfwidth_small",
+            "<=",
+            0.15
+          ]
+        ],
+        "indicated": [
+          [
+            "x_panel_rel_halfwidth_large",
+            "<=",
+            0.15
+          ]
+        ]
+      },
+      "fallback": "inferred",
+      "panel_level": 0.9
+    }
+  ],
+  "m5": {
+    "bins": 10,
+    "confidence": 0.95
+  },
+  "m6": {
+    "mesh": true,
+    "mesh_cells": 20000,
+    "supersample": 3
+  },
+  "m7": {
+    "cutoffs": [
+      0.5,
+      1.0,
+      1.5,
+      2.0,
+      3.0
+    ],
+    "band": 0.9,
+    "label": "CP-defined for this synthetic example"
+  },
+  "m4": {
+    "slab_size_m": 200.0,
+    "single_hole_spacing_m": 40.0,
+    "single_hole_factor": 1.0,
+    "grid_spacing_m": 20.0,
+    "grid_holes_per_axis": 5,
+    "grid_margin_m": 20.0,
+    "anisotropy_x_scale": 0.5,
+    "anisotropic_spacing_m": 30.0,
+    "anisotropic_factor": 1.0,
+    "label": "CP-defined for this synthetic example"
+  },
+  "sanity_gate": {
+    "arm": "true_domain/true_variogram",
+    "level": 0.9,
+    "band": [
+      0.8,
+      0.97
+    ],
+    "min_replicates": 20
+  }
+}
